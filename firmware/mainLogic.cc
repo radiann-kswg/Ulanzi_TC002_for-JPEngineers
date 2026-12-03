@@ -68,7 +68,8 @@ std::string preferences() {
     s<<app.world.base<<' '<<app.world.summer<<' '<<app.volume<<' '<<app.timer.minutes<<' '
      <<app.pomo.focus<<' '<<app.pomo.rest<<' '<<app.busy.focus<<' '<<app.busy.rest<<' '
      <<app.feed.hasLocation<<' '<<std::setprecision(10)<<app.feed.latitude<<' '<<app.feed.longitude<<' '
-     <<static_cast<int>(app.weekdayColoring)<<' '<<app.modeScroll;
+     <<static_cast<int>(app.weekdayColoring)<<' '<<app.modeScroll<<' '
+     <<app.modeScrollAcross<<' '<<app.nav.enabledModes;
     return s.str();
 }
 void loadPreferences() {
@@ -87,6 +88,9 @@ void loadPreferences() {
             app.weekdayColoring=static_cast<WeekdayColoring>(coloring);
         int modeScroll;
         if (in>>modeScroll) app.modeScroll=modeScroll==1;
+        int across,modes;
+        if (in>>across) app.modeScrollAcross=across==1;
+        if (in>>modes && modes>=0 && modes<=7) app.nav.enabledModes=modes;
     }
     savedValues=preferences();
 }
@@ -99,25 +103,45 @@ bool saveIfChanged() {
     savedValues=std::move(value);
     return true;
 }
-void pollModeScrollRequest() {
+void pollModeScrollRequest(Millis now) {
     const char* request="/tmp/tc002-mode-scroll.request";
     const char* claimed="/tmp/tc002-mode-scroll.claimed";
     if (rename(request,claimed)!=0) return;
     std::ifstream in(claimed);
     unlink(claimed);
     std::string id;
-    int pid,setting;
-    if (!(in>>std::setw(33)>>id>>pid>>setting) || id.size()!=32 ||
+    int pid,operation;
+    if (!(in>>std::setw(33)>>id>>pid>>operation) || id.size()!=32 ||
         id.find_first_not_of("0123456789abcdef")!=std::string::npos) return;
-    if (setting==-1 ? pid!=0 : (setting<0 || setting>1 || pid!=getpid())) return;
-    const bool was=app.modeScroll;
-    if (setting>=0) app.modeScroll=setting==1;
+    // Legacy clients read/write the master switch. New clients can address one preference at a time.
+    const bool legacy=operation>=-1 && operation<=1;
+    const bool query=operation==-1 || operation==-2;
+    if (query ? pid!=0 : pid!=getpid()) return;
+    int value=0;
+    if (!legacy && !query && (operation<3 || operation>6 || !(in>>value) || (value!=0 && value!=1))) return;
+    const bool previousScroll=app.modeScroll,previousAcross=app.modeScrollAcross;
+    const unsigned previousModes=app.nav.enabledModes;
+    if (!query) {
+        if (legacy) app.modeScroll=operation==1;
+        else if (operation==3) app.modeScrollAcross=value==1;
+        else {
+            const unsigned bit=1u<<(operation-4);
+            app.nav.enabledModes=value ? previousModes|bit : previousModes&~bit;
+        }
+    }
+    int status=0;
     if (!saveIfChanged()) {
-        app.modeScroll=was;
-        setting=2;
-    } else setting=app.modeScroll;
+        app.modeScroll=previousScroll;
+        app.modeScrollAcross=previousAcross;
+        app.nav.enabledModes=previousModes;
+        status=2;
+    } else if (app.nav.enabledModes!=previousModes) app.leaveDisabledMode(now);
     const char* temp="/tmp/tc002-mode-scroll.response.new";
-    std::ofstream reply(temp); reply<<id<<' '<<getpid()<<' '<<setting<<'\n'; reply.close();
+    std::ofstream reply(temp);
+    reply<<id<<' '<<getpid()<<' ';
+    if (legacy) reply<<(status ? status : int(app.modeScroll));
+    else reply<<status<<' '<<app.modeScroll<<' '<<app.modeScrollAcross<<' '<<app.nav.enabledModes;
+    reply<<'\n'; reply.close();
     if (reply) rename(temp,"/tmp/tc002-mode-scroll.response");
 }
 std::string deviceIp() {
@@ -132,7 +156,7 @@ std::string deviceIp() {
 void pollHardware(Millis now) {
     if (now-lastRead<1000) return;
     lastRead=now;
-    pollModeScrollRequest();
+    pollModeScrollRequest(now);
     const char* path="/tmp/tc002-dev.feed";
     struct stat st{};
     if (stat(path,&st)==0 && st.st_size>0 && st.st_size<=262144 && feedInode!=st.st_ino) {

@@ -69,6 +69,42 @@ static void checkModeScroll(const Font& font,time_t utc) {
     assert(read>modeScrollInterval);
     assert(paint(schedule,font,font,font,0).advanceAfter==2400+read+3000);
 }
+
+static void checkModeScrollAcross(time_t utc) {
+    Clock clock;
+    clock.modeScroll=clock.modeScrollAcross=true;
+    clock.nav.category=0;
+    clock.nav.page={{6,3,4,1}};
+    clock.feed.generated=utc;
+    clock.feed.pages[0][6]={{utc,"残 82%",false}};
+    assert(screen(clock,0,utc).main=="残 82%");
+    assert(clock.autoBrowse(15000) && clock.nav.category==0 && clock.nav.page[0]==7);
+    assert(clock.autoBrowse(30000) && clock.nav.category==1 && clock.nav.page[1]==0);
+
+    clock.nav.enabledModes=5;
+    clock.nav.busy=true;
+    clock.alarmActive=true;
+    clock.popupActive=true;
+    clock.selection=3;
+    clock.leaveDisabledMode(31000);
+    assert(clock.nav.category==2 && clock.nav.page[2]==0 && clock.selection==0 && clock.entered==31000);
+    assert(clock.nav.busy && clock.alarmActive && clock.popupActive && !clock.autoBrowse(46000));
+    clock.nav.busy=clock.alarmActive=clock.popupActive=false;
+
+    clock.nav.page[2]=7;
+    assert(clock.autoBrowse(46000) && clock.nav.category==0 && clock.nav.page[0]==0);
+    clock.nav.page[0]=7;
+    assert(clock.autoBrowse(61000) && clock.nav.category==2 && clock.nav.page[2]==0);
+    clock.nav.enabledModes=1;
+    clock.leaveDisabledMode(62000);
+    clock.nav.page[0]=7;
+    assert(clock.autoBrowse(77000) && clock.nav.category==0 && clock.nav.page[0]==0);
+
+    clock.nav.enabledModes=0;
+    clock.leaveDisabledMode(78000);
+    assert(clock.nav.category==3 && clock.nav.page[3]==1);
+    assert(!screen(clock,78000,utc).modeScroll && !clock.autoBrowse(93000));
+}
 int main() {
     Clock clock;
     assert(screen(clock,0,600).main=="時刻待ち");
@@ -157,6 +193,7 @@ int main() {
     Font empty{&digit,0};
     checkListWrap(utc);
     checkModeScroll(numbers,utc);
+    checkModeScrollAcross(utc);
     Clock menus;
     for (Level level:{Level::Category,Level::Menu}) {
         menus.nav.level=level;

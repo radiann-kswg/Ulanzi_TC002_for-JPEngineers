@@ -51,7 +51,18 @@ struct Navigation {
     Level level = Level::Screen;
     int category = 3;
     std::array<int,4> page{{0,0,0,1}};
+    unsigned enabledModes = 7;
     bool busy = false;
+    bool categoryEnabled(int mode) const {
+        return mode==3 || (enabledModes & (1u<<mode));
+    }
+    int nextEnabledDeveloper() const {
+        for (int offset=1;offset<=3;++offset) {
+            const int mode=(category+offset)%3;
+            if (categoryEnabled(mode)) return mode;
+        }
+        return 3;
+    }
     bool navigate(Action a) {
         if (a == Action::Busy) { busy = !busy; return true; }
         if (busy) return false;
@@ -61,9 +72,15 @@ struct Navigation {
         }
         if (a == Action::HoldKnob && level == Level::Menu) { level = Level::Screen; return true; }
         if ((a == Action::Next || a == Action::Previous) && level != Level::Screen) {
-            int& index = level == Level::Category ? category : page[category];
-            const int count = level == Level::Category ? 4 : pageCount;
-            index = (index + count + (a == Action::Next ? 1 : -1)) % count;
+            const int step=a==Action::Next?1:-1;
+            if (level==Level::Category) {
+                do {
+                    category=(category+4+step)%4;
+                } while (!categoryEnabled(category));
+            } else {
+                int& index=page[category];
+                index=(index+pageCount+step)%pageCount;
+            }
             return true;
         }
         return false;

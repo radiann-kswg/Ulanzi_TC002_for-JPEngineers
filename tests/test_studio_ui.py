@@ -90,6 +90,28 @@ class StudioWindowTests(unittest.TestCase):
         field = next(w for w in descendants(self.app.pages["setup"]) if isinstance(w, ttk.Entry))
         self.assertTrue(field.winfo_viewable())
 
+    def test_developer_mode_controls_show_the_clocks_acknowledged_settings(self):
+        from studio.setup import ModeScrollSettings
+
+        def execute(title, worker):
+            self.app.status.message(worker())
+
+        settings = self.app.settings
+        cross = next(w for w in descendants(settings)
+                     if isinstance(w, ttk.Button) and w.cget("text") == "有効なモードを横断")
+        claude = next(w for w in descendants(settings) if isinstance(w, ttk.Label) and w.cget("text") == "Claude")
+        row = claude.master.grid_slaves(row=int(claude.grid_info()["row"]), column=1)[0]
+        disable = next(w for w in row.winfo_children() if w.cget("text") == "無効にする")
+        with patch.object(self.app.status, "run", side_effect=execute), \
+             patch("studio.settings_page.device_target", return_value=("192.0.2.20", "adb")), \
+             patch("studio.settings_page.configure_mode_scroll", return_value=ModeScrollSettings(True, True, 5)) as change:
+            cross.invoke()
+            change.assert_called_once_with("192.0.2.20", "adb", "across", True)
+            disable.invoke()
+            self.assertEqual(change.call_args.args, ("192.0.2.20", "adb", "claude", False))
+        self.assertIn("有効なモードを横断", self.app.status.text.get())
+        self.assertIn("GitHub・Codex", self.app.status.text.get())
+
     def test_recovery_cancels_before_starting_a_device_operation(self):
         self.app.show_page("setup")
         page = self.app.pages["setup"]

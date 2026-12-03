@@ -10,6 +10,63 @@ from studio import setup
 
 
 class SetupTest(unittest.TestCase):
+    def test_developer_mode_settings_use_fresh_pid_and_read_back_saved_values(self):
+        commands = []
+        pending = ""
+        across, mask = 0, 7
+
+        def adb(args, **kwargs):
+            nonlocal pending, across, mask
+            if args[1] == "connect":
+                self.assertEqual(args[2], "192.0.2.1:5555")
+                stdout = "connected"
+            elif args[-1] == "get-state":
+                stdout = "device"
+            elif args[-1].startswith("echo '"):
+                token, pid, op, *value = args[-1].split("'", 2)[1].split()
+                pid, op = int(pid), int(op)
+                commands.append((pid, op, *map(int, value)))
+                if op == -2:
+                    self.assertEqual(pid, 0)
+                else:
+                    self.assertEqual(pid, 432)
+                    enabled = int(value[0])
+                    if op == 3:
+                        across = enabled
+                    else:
+                        bit = 1 << (op - 4)
+                        mask = mask | bit if enabled else mask & ~bit
+                pending = f"{token} 432 0 1 {across} {mask}\n"
+                stdout = "READY"
+            else:
+                self.assertEqual(args[-1], "cat /tmp/tc002-mode-scroll.response")
+                stdout = pending
+            return setup.subprocess.CompletedProcess(args, 0, stdout=stdout)
+
+        with patch.object(setup.subprocess, "run", side_effect=adb):
+            target = ("192.0.2.1", "adb")
+            self.assertEqual(setup.configure_mode_scroll(*target), setup.ModeScrollSettings(True, False, 7))
+            self.assertEqual(setup.configure_mode_scroll(*target, "across", True),
+                             setup.ModeScrollSettings(True, True, 7))
+            for key, remaining in (("github", 6), ("claude", 4), ("codex", 0)):
+                self.assertEqual(setup.configure_mode_scroll(*target, key, False),
+                                 setup.ModeScrollSettings(True, True, remaining))
+        self.assertEqual(commands, [(0, -2), (0, -2), (432, 3, 1), (0, -2), (432, 4, 0),
+                                    (0, -2), (432, 5, 0), (0, -2), (432, 6, 0)])
+
+    def test_legacy_master_toggle_and_modern_storage_failure(self):
+        with patch.object(setup, "_mode_scroll_mailbox") as mailbox:
+            request = mailbox.return_value
+            request.side_effect = [(42, ["0"]), (42, ["1"])]
+            self.assertEqual(setup.mode_scroll("192.0.2.1", "adb", True), "時計の自動送りはオンです。")
+            self.assertEqual([call.args for call in request.call_args_list], [(0, -1), (42, 1)])
+
+            request.reset_mock()
+            request.side_effect = [(42, ["0", "1", "0", "7"]), (42, ["2", "1", "0", "7"])]
+            with self.assertRaisesRegex(RuntimeError, "時計に設定を保存できません"):
+                setup.configure_mode_scroll("192.0.2.1", "adb", "across", True)
+            self.assertEqual([call.args for call in request.call_args_list], [(0, -2, None), (42, 3, 1)])
+
     def test_imports_factory_controls_and_preserves_previous_sounds_on_partial_pull(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(setup, "PROJECT", Path(temp)):
             (Path(temp) / ".project").touch()

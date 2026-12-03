@@ -31,6 +31,7 @@ struct Clock {
     Millis entered=0, noticeUntil=0;
     Millis autoAt=-1;
     bool modeScroll=false;
+    bool modeScrollAcross=false;
     std::string notice;
     int noticeService=-1,noticePage=-1;
     bool popupActive=false;
@@ -145,14 +146,23 @@ struct Clock {
         }
         return std::max<size_t>(1,feed.pages[c][p].size());
     }
+    void leaveDisabledMode(Millis now) {
+        if (nav.categoryEnabled(nav.category)) return;
+        nav.category=nav.nextEnabledDeveloper();
+        if (nav.category<3) nav.page[nav.category]=0;
+        selection=0;
+        entered=now;
+    }
     bool scrollsModes(Millis now) const {
-        return modeScroll && nav.category<3 && nav.level==Level::Screen && !nav.busy &&
+        return modeScroll && nav.category<3 && nav.categoryEnabled(nav.category) && nav.level==Level::Screen && !nav.busy &&
             !alarmActive && !popupActive && now>=noticeUntil;
     }
     bool autoBrowse(Millis now) {
         if (scrollsModes(now)) {
+            const bool wraps=nav.page[nav.category]==Navigation::pageCount-1;
+            if (wraps && modeScrollAcross) nav.category=nav.nextEnabledDeveloper();
             int& page=nav.page[nav.category];
-            page=(page+1)%Navigation::pageCount;
+            page=wraps?0:page+1;
             selection=0;
             entered=now;
             return true;

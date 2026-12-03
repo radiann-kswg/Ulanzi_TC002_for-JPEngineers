@@ -1,4 +1,5 @@
 """Commands run by the Windows setup screen. Device operations always take a saved target."""
+from dataclasses import dataclass
 import ipaddress
 import os
 from pathlib import Path
@@ -110,7 +111,7 @@ def debug_device(address, adb, restore):
     return f"{address} の一時設定を解除しました。" if restore else f"{address} で独自時計が起動しました。"
 
 
-def mode_scroll(address, adb, enabled=None):
+def _mode_scroll_mailbox(address, adb):
     serial = str(ipaddress.IPv4Address(address)) + ":5555"
 
     def run(*args):
@@ -120,30 +121,79 @@ def mode_scroll(address, adb, enabled=None):
     if run("connect", serial).returncode or run("-s", serial, "get-state").stdout.strip() != "device":
         raise RuntimeError("時計に接続できません。保存した IP アドレスと時計の接続を確認してください。")
 
-    def request(pid, setting):
+    def request(pid, operation, value=None):
         token = uuid.uuid4().hex
         inbox = "/tmp/tc002-mode-scroll.request"
         temp = f"{inbox}.{token}"
         # Publish a complete request in one rename so the clock cannot read a partial file.
-        command = (f"echo '{token} {pid} {setting}' > {temp} && "
+        fields = f"{token} {pid} {operation}"
+        if value is not None:
+            fields += f" {value}"
+        command = (f"echo '{fields}' > {temp} && "
                    f"mv {temp} {inbox} && echo READY")
         if run("-s", serial, "shell", command).stdout.strip() != "READY":
             raise RuntimeError("時計へ自動送りの設定を送れませんでした。")
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
             reply = run("-s", serial, "shell", "cat /tmp/tc002-mode-scroll.response").stdout.split()
-            if len(reply) == 3 and reply[0] == token and reply[1].isascii() and reply[1].isdecimal():
-                if reply[2] == "2":
-                    raise RuntimeError("時計に設定を保存できませんでした。")
-                if reply[2] in ("0", "1"):
-                    return int(reply[1]), reply[2] == "1"
+            if (len(reply) >= 3 and reply[0] == token and len(reply[1]) <= 10 and
+                    reply[1].isascii() and reply[1].isdecimal()):
+                clock_pid = int(reply[1])
+                if clock_pid > 0 and (pid == 0 or pid == clock_pid):
+                    return clock_pid, reply[2:]
             time.sleep(0.2)
         raise RuntimeError("時計から応答がありません。自動送りに対応した独自時計を起動してからお試しください。")
 
-    pid, current = request(0, -1)
+    return request
+
+
+def mode_scroll(address, adb, enabled=None):
+    request = _mode_scroll_mailbox(address, adb)
+
+    def read_setting(pid, operation):
+        clock_pid, reply = request(pid, operation)
+        if reply == ["2"]:
+            raise RuntimeError("時計に設定を保存できませんでした。")
+        if reply not in (["0"], ["1"]):
+            raise RuntimeError("時計から自動送りの状態を読み取れませんでした。")
+        return clock_pid, reply[0] == "1"
+
+    pid, current = read_setting(0, -1)
     if enabled is not None and current != enabled:
-        _, current = request(pid, int(enabled))
+        _, current = read_setting(pid, int(enabled))
     return f"時計の自動送りは{'オン' if current else 'オフ'}です。"
+
+
+@dataclass(frozen=True)
+class ModeScrollSettings:
+    enabled: bool
+    across: bool
+    mask: int
+
+
+def configure_mode_scroll(address, adb, option=None, enabled=None):
+    """Read the live settings or change one option and return the clock's saved state."""
+    operations = {"across": 3, "github": 4, "claude": 5, "codex": 6}
+    if option is None:
+        if enabled is not None:
+            raise ValueError("変更する項目を指定してください。")
+    elif option not in operations or not isinstance(enabled, bool):
+        raise ValueError("無効な自動送り設定です。")
+    request = _mode_scroll_mailbox(address, adb)
+
+    def read_settings(pid, operation, value=None):
+        clock_pid, reply = request(pid, operation, value)
+        if len(reply) == 4 and reply[0] == "2":
+            raise RuntimeError("時計に設定を保存できませんでした。")
+        if (len(reply) != 4 or reply[0] != "0" or reply[1] not in ("0", "1") or
+                reply[2] not in ("0", "1") or len(reply[3]) != 1 or reply[3] not in "01234567"):
+            raise RuntimeError("時計から巡回範囲と有効なモードを読み取れませんでした。")
+        return clock_pid, ModeScrollSettings(reply[1] == "1", reply[2] == "1", int(reply[3]))
+
+    pid, saved = read_settings(0, -2)
+    if option is not None:
+        _, saved = read_settings(pid, operations[option], int(enabled))
+    return saved
 
 
 def restore_stock(address, adb, source, ide, sample):

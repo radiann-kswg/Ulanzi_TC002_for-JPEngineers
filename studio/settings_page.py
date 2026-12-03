@@ -7,10 +7,11 @@ from bridge import config
 from .map_picker import MapPicker
 from .runner import bridge_action
 from .settings import Fields, save
-from .setup import device_target, mode_scroll
+from .setup import configure_mode_scroll, device_target, mode_scroll
 
 
 class SettingsPage(ttk.Frame):
+    DEVELOPER_MODES = (("github", "GitHub"), ("claude", "Claude"), ("codex", "Codex"))
     WEEKDAY_OPTIONS = (
         ("sunday", "日曜のみ変更"),
         ("sunday_holiday", "日曜・祝日のみ変更"),
@@ -75,15 +76,6 @@ class SettingsPage(ttk.Frame):
         ttk.Combobox(appearance, state="readonly", textvariable=self.weekday_choice,
                      values=tuple(self.weekday_codes), width=34).grid(row=2, column=0, sticky="ew")
         self.hint(appearance, 3, "祝日は日本の祝日です。祝日を含む設定では、実際の曜日より日曜の赤系配色を優先します。")
-        ttk.Label(appearance, text="開発モードの自動送り", style="Card.TLabel").grid(
-            row=4, column=0, sticky="w", pady=(10, 3))
-        scroll_actions = ttk.Frame(appearance, style="Card.TFrame")
-        scroll_actions.grid(row=5, column=0, sticky="w")
-        for label, enabled in (("時計の状態を確認", None), ("オンにする", True), ("オフにする", False)):
-            button = ttk.Button(scroll_actions, text=label, command=lambda value=enabled: self.change_mode_scroll(value))
-            button.pack(side="left", padx=(0, 6))
-            self.status.register(button)
-
         actions = ttk.Frame(self)
         actions.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 16))
         actions.columnconfigure(0, weight=1)
@@ -93,8 +85,32 @@ class SettingsPage(ttk.Frame):
         self.save_button = ttk.Button(actions, text="設定を保存", command=self.persist, style="Accent.TButton")
         self.save_button.grid(row=0, column=2)
 
+        development = self.card("開発モード")
+        development.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        development.columnconfigure(1, weight=1)
+
+        def mode_row(row, title, choices):
+            ttk.Label(development, text=title, style="Card.TLabel").grid(
+                row=row, column=0, sticky="w", pady=(6, 0), padx=(0, 12))
+            buttons = ttk.Frame(development, style="Card.TFrame")
+            buttons.grid(row=row, column=1, sticky="w", pady=(6, 0))
+            for label, action in choices:
+                button = ttk.Button(buttons, text=label, command=action)
+                button.pack(side="left", padx=(0, 6))
+                self.status.register(button)
+
+        mode_row(1, "自動送り", (("オンにする", lambda: self.change_mode_scroll(True)),
+                              ("オフにする", lambda: self.change_mode_scroll(False)),
+                              ("時計の設定を確認", self.change_developer_modes)))
+        mode_row(2, "巡回範囲", (("モード内", lambda: self.change_developer_modes("across", False)),
+                              ("有効なモードを横断", lambda: self.change_developer_modes("across", True))))
+        for row, (code, name) in enumerate(self.DEVELOPER_MODES, start=3):
+            mode_row(row, name, (("有効にする", lambda key=code: self.change_developer_modes(key, True)),
+                                 ("無効にする", lambda key=code: self.change_developer_modes(key, False))))
+        self.hint(development, 6, "保存済みの時計を操作します。無効にしたモードは、カテゴリ選択と自動送りから外れます。")
+
         controls = self.card("PC ブリッジ")
-        controls.grid(row=4, column=0, columnspan=2, sticky="ew")
+        controls.grid(row=5, column=0, columnspan=2, sticky="ew")
         controls.columnconfigure(0, weight=1)
         self.hint(controls, 1, "PC が取得した天気や開発情報を時計に送ります。")
         buttons = ttk.Frame(controls, style="Card.TFrame")
@@ -214,4 +230,16 @@ class SettingsPage(ttk.Frame):
             address, adb = device_target(self.path, "")
             return mode_scroll(address, adb, enabled)
         title = "時計の自動送りを確認しています…" if enabled is None else "時計の自動送りを切り替えています…"
+        self.status.run(title, change)
+
+    def change_developer_modes(self, option=None, enabled=None):
+        def change():
+            address, adb = device_target(self.path, "")
+            saved = configure_mode_scroll(address, adb, option, enabled)
+            active = [name for index, (_, name) in enumerate(self.DEVELOPER_MODES) if saved.mask & (1 << index)]
+            state = "オン" if saved.enabled else "オフ"
+            scope = "有効なモードを横断" if saved.across else "モード内"
+            return f"時計の自動送りは{state}です。巡回範囲は「{scope}」、有効なモードは「{'・'.join(active) or 'なし'}」です。"
+
+        title = "時計の開発モード設定を確認しています…" if option is None else "時計の開発モード設定を変更しています…"
         self.status.run(title, change)

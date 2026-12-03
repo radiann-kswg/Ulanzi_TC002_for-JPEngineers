@@ -29,4 +29,14 @@ int main() {
     assert(!nav.navigate(Action::Next));
     nav.navigate(Action::Busy);
     assert(!nav.busy && nav.page[3] == 0);
+
+    nav.level=Level::Category;
+    nav.enabledModes=5;
+    assert(nav.navigate(Action::Next) && nav.category==0);
+    assert(nav.navigate(Action::Next) && nav.category==2);
+    assert(nav.navigate(Action::Previous) && nav.category==0);
+    assert(nav.navigate(Action::Previous) && nav.category==3);
+    nav.enabledModes=0;
+    assert(nav.navigate(Action::Next) && nav.category==3);
+    assert(nav.navigate(Action::Previous) && nav.category==3);
 }
