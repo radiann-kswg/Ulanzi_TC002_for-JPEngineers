@@ -70,6 +70,36 @@ static void checkModeScroll(const Font& font,time_t utc) {
     assert(paint(schedule,font,font,font,0).advanceAfter==2400+read+3000);
 }
 
+static void checkModeScrollAcrossShortcut(time_t utc) {
+    Clock clock;
+    clock.nav.enabledModes=0;
+    clock.command(Action::Knob,0);
+    clock.command(Action::Knob,100);
+    assert(clock.nav.level==Level::Category && clock.nav.category==3);
+    assert(clock.command(Action::Center,200)==Sound::Button);
+    assert(clock.modeScrollAcross && !clock.modeScroll);
+    assert(screen(clock,200,utc).main=="横断 ON");
+    assert(screen(clock,1400,utc).main=="時計");
+
+    clock.command(Action::HoldCenter,1500);
+    assert(clock.modeScrollAcross);
+    clock.command(Action::Busy,1600);
+    clock.command(Action::Center,1700);
+    assert(clock.nav.busy && clock.busy.elapsed.running && clock.modeScrollAcross);
+    clock.command(Action::Busy,1800);
+    assert(clock.command(Action::Center,1900)==Sound::Button);
+    assert(!clock.modeScrollAcross && !clock.modeScroll);
+    assert(screen(clock,1900,utc).main=="横断 OFF");
+
+    clock.nav.enabledModes=7;
+    clock.command(Action::Next,3200);
+    clock.command(Action::Knob,3300);
+    clock.command(Action::Center,3400);
+    assert(clock.nav.category==0 && clock.nav.level==Level::Menu);
+    assert(clock.modeScroll && !clock.modeScrollAcross);
+    assert(screen(clock,3400,utc).main=="自動 ON");
+}
+
 static void checkModeScrollAcross(time_t utc) {
     Clock clock;
     clock.modeScroll=clock.modeScrollAcross=true;
@@ -193,6 +223,7 @@ int main() {
     Font empty{&digit,0};
     checkListWrap(utc);
     checkModeScroll(numbers,utc);
+    checkModeScrollAcrossShortcut(utc);
     checkModeScrollAcross(utc);
     Clock menus;
     for (Level level:{Level::Category,Level::Menu}) {

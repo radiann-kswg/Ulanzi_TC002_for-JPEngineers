@@ -107,6 +107,12 @@ struct Clock {
             return a==Action::Previous || a==Action::Next ? Sound::Rotate : Sound::Enter;
         }
         if (nav.busy) { intervalKey(busy,true,a,now); return Sound::Button; }
+        if (nav.level==Level::Category && a==Action::Center) {
+            modeScrollAcross=!modeScrollAcross;
+            notice=modeScrollAcross?"横断 ON":"横断 OFF";
+            noticeUntil=now+1200;
+            return Sound::Button;
+        }
         if (nav.level==Level::Menu && nav.category<3 && a==Action::Center) {
             modeScroll=!modeScroll;
             notice=modeScroll?"自動 ON":"自動 OFF";
