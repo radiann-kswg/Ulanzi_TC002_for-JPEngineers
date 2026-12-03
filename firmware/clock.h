@@ -43,9 +43,10 @@ struct Clock {
     int64_t checkedAt=-1;
     Millis lastAlarm=-10000, lastAdvance=0;
     int64_t lastSecond=-1, lastHourBoundary=-1;
-    // A dial change establishes a new time reference without replaying its current hour.
-    static constexpr int noDial=-2000;
-    int lastDial=noDial;
+    // A time zone change establishes a new reference without replaying its current hour.
+    static constexpr int noChimeOffset=-2000;
+    int lastChimeOffset=noChimeOffset;
+    bool wasOnDial=false;
     bool wasRest[2]={false,false};
     bool alarmActive=false;
     WeekdayColoring weekdayColoring=WeekdayColoring::AllHolidays;
@@ -217,20 +218,11 @@ struct Clock {
     Sound advance(Millis now,time_t utc,bool allowPopup=true) {
         Sound cue=Sound::None;
         const bool onDial=!nav.busy && nav.category==3 && nav.level==Level::Screen && nav.page[3]<=1;
-        const int offset=onDial ? (nav.page[3]==0 ? world.offset() : 540) : noDial;
+        const bool otherJstChime=nav.busy || (nav.category<3 && nav.level==Level::Screen);
+        const int offset=onDial && nav.page[3]==0 ? world.offset() :
+            (onDial || otherJstChime ? 540 : noChimeOffset);
         const int64_t delta=int64_t(utc)-lastSecond;
-        if (onDial) {
-            if (offset==lastDial && usableEpoch(utc) && delta>0 && delta<=3) {
-                auto t=localFields(utc,offset);
-                if (t.tm_sec<delta && t.tm_min==0) {
-                    const int64_t boundary=int64_t(utc)-t.tm_sec;
-                    if (boundary!=lastHourBoundary) {
-                        lastHourBoundary=boundary;
-                        if (volume || t.tm_hour%12==0) cue=hourSound(t.tm_hour);
-                    }
-                } else if (delta==1) cue=t.tm_sec ? Sound::Tick : Sound::Minute;
-            }
-        } else {
+        if (!onDial) {
             const Elapsed& counter=tickCounter();
             if (counter.crossedSecond(lastAdvance,now)) {
                 if (&counter==&stopwatch) cue=Sound::StopwatchTick;
@@ -239,7 +231,18 @@ struct Clock {
                 else cue=Sound::Tick;
             }
         }
-        lastDial=offset;
+        if (offset!=noChimeOffset && offset==lastChimeOffset && usableEpoch(utc) && delta>0 && delta<=3) {
+            auto t=localFields(utc,offset);
+            if (t.tm_sec<delta && t.tm_min==0) {
+                const int64_t boundary=int64_t(utc)-t.tm_sec;
+                if (boundary!=lastHourBoundary) {
+                    lastHourBoundary=boundary;
+                    if (volume || t.tm_hour%12==0) cue=hourSound(t.tm_hour);
+                }
+            } else if (onDial && wasOnDial && delta==1) cue=t.tm_sec ? Sound::Tick : Sound::Minute;
+        }
+        lastChimeOffset=offset;
+        wasOnDial=onDial;
         lastAdvance=now;
         lastSecond=utc;
         Interval* cycles[]={&pomo,&busy};
