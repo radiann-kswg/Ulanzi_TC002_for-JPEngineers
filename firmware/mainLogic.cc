@@ -87,12 +87,35 @@ void loadPreferences() {
     }
     savedValues=preferences();
 }
-void saveIfChanged() {
+bool saveIfChanged() {
     auto value=preferences();
-    if (value==savedValues) return;
+    if (value==savedValues) return true;
     std::string temp=std::string(saved)+".new";
     std::ofstream out(temp); out<<value<<"\n"; out.close();
-    if (out && rename(temp.c_str(),saved)==0) savedValues=value;
+    if (!out || rename(temp.c_str(),saved)!=0) return false;
+    savedValues=std::move(value);
+    return true;
+}
+void pollModeScrollRequest() {
+    const char* request="/tmp/tc002-mode-scroll.request";
+    const char* claimed="/tmp/tc002-mode-scroll.claimed";
+    if (rename(request,claimed)!=0) return;
+    std::ifstream in(claimed);
+    unlink(claimed);
+    std::string id;
+    int pid,setting;
+    if (!(in>>std::setw(33)>>id>>pid>>setting) || id.size()!=32 ||
+        id.find_first_not_of("0123456789abcdef")!=std::string::npos) return;
+    if (setting==-1 ? pid!=0 : (setting<0 || setting>1 || pid!=getpid())) return;
+    const bool was=app.modeScroll;
+    if (setting>=0) app.modeScroll=setting==1;
+    if (!saveIfChanged()) {
+        app.modeScroll=was;
+        setting=2;
+    } else setting=app.modeScroll;
+    const char* temp="/tmp/tc002-mode-scroll.response.new";
+    std::ofstream reply(temp); reply<<id<<' '<<getpid()<<' '<<setting<<'\n'; reply.close();
+    if (reply) rename(temp,"/tmp/tc002-mode-scroll.response");
 }
 std::string deviceIp() {
     int fd=socket(AF_INET,SOCK_DGRAM,0);
@@ -106,6 +129,7 @@ std::string deviceIp() {
 void pollHardware(Millis now) {
     if (now-lastRead<1000) return;
     lastRead=now;
+    pollModeScrollRequest();
     const char* path="/tmp/tc002-dev.feed";
     struct stat st{};
     if (stat(path,&st)==0 && st.st_size>0 && st.st_size<=262144 && feedInode!=st.st_ino) {

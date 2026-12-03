@@ -5,6 +5,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
+import uuid
 
 from bridge.config import adb_command, read, update
 from scripts.device_audio import OPTIONAL_STOCK_FILES, STOCK_FILES
@@ -105,6 +107,42 @@ def debug_device(address, adb, restore):
         args.append("--restore")
     run_logged(args, "restore" if restore else "debug")
     return f"{address} の一時設定を解除しました。" if restore else f"{address} で独自時計が起動しました。"
+
+
+def mode_scroll(address, adb, enabled=None):
+    serial = str(ipaddress.IPv4Address(address)) + ":5555"
+
+    def run(*args):
+        return subprocess.run([adb, *args], capture_output=True, text=True, timeout=5,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    if run("connect", serial).returncode or run("-s", serial, "get-state").stdout.strip() != "device":
+        raise RuntimeError("時計に接続できません。保存した IP アドレスと時計の接続を確認してください。")
+
+    def request(pid, setting):
+        token = uuid.uuid4().hex
+        inbox = "/tmp/tc002-mode-scroll.request"
+        temp = f"{inbox}.{token}"
+        # Publish a complete request in one rename so the clock cannot read a partial file.
+        command = (f"echo '{token} {pid} {setting}' > {temp} && "
+                   f"mv {temp} {inbox} && echo READY")
+        if run("-s", serial, "shell", command).stdout.strip() != "READY":
+            raise RuntimeError("時計へ自動送りの設定を送れませんでした。")
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            reply = run("-s", serial, "shell", "cat /tmp/tc002-mode-scroll.response").stdout.split()
+            if len(reply) == 3 and reply[0] == token and reply[1].isascii() and reply[1].isdecimal():
+                if reply[2] == "2":
+                    raise RuntimeError("時計に設定を保存できませんでした。")
+                if reply[2] in ("0", "1"):
+                    return int(reply[1]), reply[2] == "1"
+            time.sleep(0.2)
+        raise RuntimeError("時計から応答がありません。自動送りに対応した独自時計を起動してからお試しください。")
+
+    pid, current = request(0, -1)
+    if enabled is not None and current != enabled:
+        _, current = request(pid, int(enabled))
+    return f"時計の自動送りは{'オン' if current else 'オフ'}です。"
 
 
 def copy_stock_sounds(source):

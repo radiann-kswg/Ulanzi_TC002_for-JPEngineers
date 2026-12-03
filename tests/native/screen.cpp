@@ -33,6 +33,7 @@ static void checkModeScroll(const Font& font,time_t utc) {
         clock.command(Action::Center,100);
         assert(clock.modeScroll && screen(clock,100,utc).main=="自動 ON");
         assert(!clock.autoBrowse(1400));
+        assert(rgb(paint(screen(clock,1400,utc),font,font,font,0),11,13)==green);
         clock.command(Action::HoldKnob,1500);
         assert(screen(clock,1500,utc).modeScroll);
         assert(clock.autoBrowse(16500));
@@ -54,6 +55,7 @@ static void checkModeScroll(const Font& font,time_t utc) {
         clock.command(Action::Knob,47250);
         clock.command(Action::Center,47300);
         assert(!clock.modeScroll && screen(clock,47300,utc).main=="自動 OFF");
+        assert(rgb(paint(screen(clock,48500,utc),font,font,font,0),11,13)==0);
     }
 
     Clock longSchedule;

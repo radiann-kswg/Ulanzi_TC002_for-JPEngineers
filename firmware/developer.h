@@ -159,6 +159,10 @@ inline void developerPanel(Frame& frame,const Layout& v,const Font& denki,const 
     if (v.menu) {
         value.draw(frame,1,ivory,elapsed,left);
         menuBar(frame,v.servicePage<0?v.service:v.servicePage,v.servicePage<0?4:8,row.ink);
+        if (v.modeScroll) {
+            static const uint16_t play[]={1,3,7,3,1};
+            frame.mask(play,3,9,11,green);
+        }
         return;
     }
     bool small=false;

@@ -51,7 +51,10 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
         v.main=nav.level==Level::Category?categoryName(c):pageName(c,p);
         v.menu=true;
         v.servicePage=nav.level==Level::Category?-1:p;
-        if (c<3) v.service=c;
+        if (c<3) {
+            v.service=c;
+            v.modeScroll=nav.level==Level::Menu && clock.modeScroll;
+        }
         v.color=blue; return v;
     }
     if (nav.busy || (c==3 && p==4)) {

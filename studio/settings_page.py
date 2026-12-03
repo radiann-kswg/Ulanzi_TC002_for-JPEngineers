@@ -7,7 +7,7 @@ from bridge import config
 from .map_picker import MapPicker
 from .runner import bridge_action
 from .settings import Fields, save
-from .setup import device_target
+from .setup import device_target, mode_scroll
 
 
 class SettingsPage(ttk.Frame):
@@ -75,6 +75,14 @@ class SettingsPage(ttk.Frame):
         ttk.Combobox(appearance, state="readonly", textvariable=self.weekday_choice,
                      values=tuple(self.weekday_codes), width=34).grid(row=2, column=0, sticky="ew")
         self.hint(appearance, 3, "祝日は日本の祝日です。祝日を含む設定では、実際の曜日より日曜の赤系配色を優先します。")
+        ttk.Label(appearance, text="開発モードの自動送り", style="Card.TLabel").grid(
+            row=4, column=0, sticky="w", pady=(10, 3))
+        scroll_actions = ttk.Frame(appearance, style="Card.TFrame")
+        scroll_actions.grid(row=5, column=0, sticky="w")
+        for label, enabled in (("時計の状態を確認", None), ("オンにする", True), ("オフにする", False)):
+            button = ttk.Button(scroll_actions, text=label, command=lambda value=enabled: self.change_mode_scroll(value))
+            button.pack(side="left", padx=(0, 6))
+            self.status.register(button)
 
         actions = ttk.Frame(self)
         actions.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 16))
@@ -200,3 +208,10 @@ class SettingsPage(ttk.Frame):
                 return
         titles = {"start": "ブリッジを起動しています…", "stop": "停止を待っています…", "status": "状態を確認しています…"}
         self.status.run(titles[action], lambda: bridge_action(action))
+
+    def change_mode_scroll(self, enabled):
+        def change():
+            address, adb = device_target(self.path, "")
+            return mode_scroll(address, adb, enabled)
+        title = "時計の自動送りを確認しています…" if enabled is None else "時計の自動送りを切り替えています…"
+        self.status.run(title, change)
