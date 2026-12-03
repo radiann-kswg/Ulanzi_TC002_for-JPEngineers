@@ -1,10 +1,11 @@
 """Windows controls for building and running the TC002 device application."""
 from datetime import datetime
+from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
-from . import setup
+from . import recovery, setup
 from .card_panel import add_card_panel, path_field
 
 
@@ -123,7 +124,36 @@ def create_setup_page(parent, config_path, status):
     instructions.pack(anchor="w")
     button(instructions, "GitHub で更新手順を開く", lambda: webbrowser.open(
         "https://github.com/radiann-kswg/Ulanzi_TC002_for-JPEngineers/blob/main/docs/wifi-update.md"))
-    card = section(3, "TF カードへのコピー（任意）",
+    restore = section(3, "標準ファームウェアへ戻す",
+                      f"同じ時計から保存した純正 {recovery.STOCK_VERSION} の update.img を使用します。復元後、時計は再起動します。")
+
+    def restore_stock():
+        if status.busy:
+            return
+        selected = ide.get().strip(), sample.get().strip()
+        try:
+            if not selected[0]:
+                raise ValueError("先に FlyThings IDE のフォルダーを選んでください。")
+            address, adb = setup.device_target(config_path, selected[0])
+            filename = filedialog.askopenfilename(parent=page, title="純正バックアップを選択",
+                                                    filetypes=[("TC002 イメージ", "update.img")])
+            if not filename:
+                return
+            source = Path(filename)
+            size = recovery.inspect_image(source)
+        except (OSError, ValueError, AttributeError) as error:
+            status.message(str(error))
+            return
+        prompt = (f"対象の時計　{address}\nイメージ　{source}\n"
+                  f"純正 {recovery.STOCK_VERSION}　{size:,} バイト（SHA-256 照合済み）\n\n"
+                  "時計に給電したまま、再起動と照合が完了するまでお待ちください。復元を開始しますか？")
+        if messagebox.askokcancel("標準ファームウェアへ戻す", prompt, parent=page,
+                                  default=messagebox.CANCEL):
+            status.run("復元用ローダーを準備し、転送・書き込み・再起動を確認しています…",
+                       lambda: setup.restore_stock(address, adb, source, *selected))
+
+    button(restore, "純正バックアップを選択…", restore_stock)
+    card = section(4, "TF カードへのコピー（任意）",
                    "PC 上の update.img を FAT32 のカードに保存して照合します。")
     add_card_panel(card, status)
     return page

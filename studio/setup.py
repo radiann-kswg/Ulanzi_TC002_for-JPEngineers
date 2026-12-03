@@ -10,6 +10,7 @@ import uuid
 
 from bridge.config import adb_command, read, update
 from scripts.device_audio import OPTIONAL_STOCK_FILES, STOCK_FILES
+from . import recovery
 from .runner import console_python
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,6 +144,25 @@ def mode_scroll(address, adb, enabled=None):
     if enabled is not None and current != enabled:
         _, current = request(pid, int(enabled))
     return f"時計の自動送りは{'オン' if current else 'オフ'}です。"
+
+
+def restore_stock(address, adb, source, ide, sample):
+    recovery.inspect_image(source)
+    project = ROOT / "build/TC002StockRecovery"
+    args = [console_python(), str(ROOT / "scripts/build-device.py"), "--ide", ide,
+            "--output", str(project), "--stock-recovery"]
+    if sample:
+        args.extend(["--sample", sample])
+    run_logged(args, "stock-recovery-build")
+
+    def debug(restore):
+        args = [console_python(), str(ROOT / "scripts/debug-device.py"), address,
+                "--adb", adb, "--project", str(project)]
+        if restore:
+            args.append("--restore")
+        run_logged(args, "stock-recovery-loader")
+
+    return recovery.restore(address, adb, source, debug, recovery.digest(project / "Release/libzkgui.so"))
 
 
 def copy_stock_sounds(source):

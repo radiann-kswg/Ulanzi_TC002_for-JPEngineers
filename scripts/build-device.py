@@ -333,7 +333,7 @@ def sdk_flags(target, ide):
     return includes, libraries
 
 
-def compile_project(target, ide):
+def compile_project(target, ide, stock_recovery=False):
     if not ide:
         raise ValueError("Choose the FlyThings installation with --ide or the FLYTHINGS_HOME environment variable.")
     ide = ide.resolve()
@@ -347,6 +347,8 @@ def compile_project(target, ide):
     common = ["-O3", "-Wall", "-Wformat", "-Werror=format-security", "-fstack-protector", "-fno-caller-saves",
               "-fPIC", "-D__PLATFORM_Z21__=1", "-DUSE_ANDROID_LOG=1", "-D_FORTIFY_SOURCE=1", "-D_RELEASE=1",
               "-mfloat-abi=hard", "-mfpu=vfp", *includes]
+    if stock_recovery:
+        common.append("-DTC002_STOCK_RECOVERY=1")
     sources = sorted(path.relative_to(target) for path in (target / "src").rglob("*")
                      if path.suffix in (".c", ".cpp"))
     release = target / "Release"
@@ -375,6 +377,7 @@ if __name__=="__main__":
     ap.add_argument("--ide", type=Path, default=os.environ.get("FLYTHINGS_HOME"), help="FlyThings installation root")
     ap.add_argument("--output", type=Path, default=TARGET, help="Generated FlyThings project directory")
     ap.add_argument("--prepare-only", action="store_true", help="Prepare a project for IDE import without compiling")
+    ap.add_argument("--stock-recovery", action="store_true", help="Build the temporary stock recovery loader")
     ap.add_argument("--regenerate-audio", type=Path, metavar="FFMPEG", help="Regenerate the checked-in MP3s using FFmpeg 7.1")
     args=ap.parse_args()
     try:
@@ -382,10 +385,12 @@ if __name__=="__main__":
             regenerate_audio(args.regenerate_audio)
             sys.exit(0)
         target = args.output.resolve()
+        if args.stock_recovery and (target == TARGET.resolve() or args.prepare_only):
+            raise ValueError("Use a separate build folder for the temporary stock recovery loader.")
         with build_lock(target):
             prepare_project(args.sample, target)
             print(f"Prepared FlyThings project: {target}", flush=True)
             if not args.prepare_only:
-                compile_project(target, args.ide)
+                compile_project(target, args.ide, args.stock_recovery)
     except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError, ET.ParseError) as error:
         sys.exit(str(error))

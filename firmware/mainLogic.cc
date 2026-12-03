@@ -7,6 +7,9 @@
 #include "managers/McuManager.h"
 #include "manager/ConfigManager.h"
 #include "os/SystemProperties.h"
+#ifdef TC002_STOCK_RECOVERY
+#include "os/UpgradeMonitor.h"
+#endif
 #include "base/wifi.h"
 #include <arpa/inet.h>
 #include <net/if.h>
@@ -301,5 +304,17 @@ static void onUI_quit() {
     if (wifiStartup.joinable()) wifiStartup.join();
 }
 static void onProtocolDataUpdate(const SProtocolData&) {}
-static bool onUI_Timer(int) { update(); return true; }
+static bool onUI_Timer(int) {
+#ifdef TC002_STOCK_RECOVERY
+    // This loader is built separately and started with the volatile FlyThings config.
+    const char* dir="/mnt/extsd/tc002-stock-restore";
+    if (access("/tmp/EasyUI.cfg",R_OK)==0 &&
+        rename("/mnt/extsd/tc002-stock-restore/armed","/mnt/extsd/tc002-stock-restore/received")==0) {
+        const bool accepted=UpgradeMonitor::getInstance()->checkUpgradeFile(dir);
+        std::ofstream("/mnt/extsd/tc002-stock-restore/result")<<(accepted?"accepted":"rejected");
+    }
+#endif
+    update();
+    return true;
+}
 static bool onmainActivityTouchEvent(const MotionEvent&) { return false; }

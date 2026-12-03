@@ -15,7 +15,8 @@ DEFAULT_ADB = Path(os.environ["FLYTHINGS_HOME"]) / "sdk/platform-tools/adb/adb.e
 CONFIG = "/tmp/EasyUI.cfg"
 LIBRARY = "/tmp/lib/tc002-dev.so"
 
-def debug(ip, adb, restore, audio_only=False):
+def debug(ip, adb, restore, audio_only=False, *, project=None):
+    project = project or PROJECT
     serial = str(ipaddress.IPv4Address(ip))+":5555"
     def run(*args):
         try:
@@ -74,7 +75,7 @@ def debug(ip, adb, restore, audio_only=False):
         with tempfile.TemporaryDirectory(prefix="tc002-trial-") as folder:
             work = Path(folder)
             encoder = find_encoder()
-            personal = PROJECT / "resources/audio"
+            personal = project / "resources/audio"
             stock = personal / "Clock.mp3"
             if not stock.is_file():
                 stock = None
@@ -105,7 +106,7 @@ def debug(ip, adb, restore, audio_only=False):
         install_audio()
         print("Updated temporary MP3 cues.")
         return
-    library=PROJECT/"Release/libzkgui.so"
+    library=project/"Release/libzkgui.so"
     if not library.is_file(): raise RuntimeError("Build TC002Dev first.")
     config=json.loads(shell("cat /res/etc/EasyUI.cfg"))
     config.update(startupLibPath=LIBRARY,resPath="/tmp/ui/")
@@ -115,7 +116,7 @@ def debug(ip, adb, restore, audio_only=False):
     push(library,LIBRARY+".new")
     if "READY" not in shell("mv "+LIBRARY+".new "+LIBRARY+" && echo READY"):
         raise RuntimeError("Cannot publish debug library.")
-    push(PROJECT/"ui/main.ftu","/tmp/ui/main.ftu")
+    push(project/"ui/main.ftu","/tmp/ui/main.ftu")
     install_audio()
     with tempfile.TemporaryDirectory(prefix="tc002-config-") as folder:
         cfg=Path(folder)/"EasyUI.cfg"
@@ -145,5 +146,6 @@ if __name__=="__main__":
     p.add_argument("--adb",type=Path,default=DEFAULT_ADB)
     p.add_argument("--restore",action="store_true")
     p.add_argument("--audio-only",action="store_true")
+    p.add_argument("--project",type=Path,default=PROJECT)
     args=p.parse_args()
-    debug(args.ip,args.adb,args.restore,args.audio_only)
+    debug(args.ip,args.adb,args.restore,args.audio_only,project=args.project)

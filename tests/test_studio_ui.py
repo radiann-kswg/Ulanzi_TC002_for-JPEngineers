@@ -90,6 +90,23 @@ class StudioWindowTests(unittest.TestCase):
         field = next(w for w in descendants(self.app.pages["setup"]) if isinstance(w, ttk.Entry))
         self.assertTrue(field.winfo_viewable())
 
+    def test_recovery_cancels_before_starting_a_device_operation(self):
+        self.app.show_page("setup")
+        page = self.app.pages["setup"]
+        entries = [w for w in descendants(page) if isinstance(w, ttk.Entry)]
+        entries[0].insert(0, "C:/FlyThings")
+        button = next(w for w in descendants(page)
+                      if isinstance(w, ttk.Button) and w.cget("text") == "純正バックアップを選択…")
+        with patch("studio.setup.device_target", return_value=("192.0.2.20", "adb")), \
+             patch("studio.setup_tab.filedialog.askopenfilename", return_value="C:/backup/update.img"), \
+             patch("studio.recovery.inspect_image", return_value=3158588), \
+             patch("studio.setup_tab.messagebox.askokcancel", return_value=False) as confirm, \
+             patch("studio.setup.restore_stock") as restore:
+            button.invoke()
+        self.assertEqual(confirm.call_args.kwargs["default"], "cancel")
+        self.assertIn("192.0.2.20", confirm.call_args.args[1])
+        restore.assert_not_called()
+
     def test_build_keeps_global_status_and_rejects_bridge_action_on_other_page(self):
         release = Event()
 
