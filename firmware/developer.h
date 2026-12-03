@@ -176,7 +176,7 @@ inline void developerPanel(Frame& frame,const Layout& v,const Font& denki,const 
     bool cycle=intro || dated || v.popup;
     int read=pair?3600:std::max(3600,value.readTime(area));
     int period=intro+read+(dated?3000:0);
-    if (v.popup) frame.advanceAfter=period;
+    if (v.popup || v.modeScroll) frame.advanceAfter=period;
     int64_t phase=cycle?elapsed%period:elapsed;
     if (phase<intro) {
         TextRun(row.date,nega,denki).draw(frame,0,row.ink,0,left,true);
@@ -203,8 +203,9 @@ inline void developerPanel(Frame& frame,const Layout& v,const Font& denki,const 
         }
     } else {
         int end=value.readTime(area);
-        value.draw(frame,small?4:2,dated?amber:ivory,cycle?std::min<int64_t>(phase,end-1):phase,left,row.numbers);
-        if (cycle && phase>=end) frame.refreshAfter=std::numeric_limits<int>::max();
+        bool holdTail=cycle || v.modeScroll;
+        value.draw(frame,small?4:2,dated?amber:ivory,holdTail?std::min<int64_t>(phase,end-1):phase,left,row.numbers);
+        if (holdTail && phase>=end) frame.refreshAfter=std::numeric_limits<int>::max();
     }
     if (cycle) frame.wake(int(read-phase));
     int fill=v.gauge>=0 && v.main!="電池 ?"?v.gauge*area/52:row.remainingBar;

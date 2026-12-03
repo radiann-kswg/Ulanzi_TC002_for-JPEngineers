@@ -5,6 +5,68 @@ static uint32_t rgb(const Frame& frame,int x,int y) {
     const auto* pixel=&frame.pixels[(y*52+x)*3];
     return (uint32_t(pixel[0])<<16) | (uint32_t(pixel[1])<<8) | pixel[2];
 }
+static void checkListWrap(time_t utc) {
+    Clock clock;
+    clock.nav.category=0;
+    clock.modeScroll=true;
+    clock.feed.generated=utc;
+    clock.feed.pages[0][0]={{utc,"repo#1 first",false},{utc,"repo#2 middle",false},{utc,"repo#3 last",false}};
+    Millis now=0;
+    for (Action next:{Action::Next,Action::Plus,Action::Center}) {
+        clock.command(Action::Previous,++now);
+        assert(screen(clock,now,utc).main=="repo#3 last");
+        clock.command(next,++now);
+        assert(screen(clock,now,utc).main=="repo#1 first");
+    }
+    clock.command(Action::Minus,++now);
+    assert(screen(clock,now,utc).main=="repo#3 last");
+}
+static void checkModeScroll(const Font& font,time_t utc) {
+    for (int service=0;service<3;++service) {
+        Clock clock;
+        clock.nav.category=service;
+        clock.nav.page[service]=5;
+        clock.feed.generated=utc;
+        clock.feed.pages[service][6]={{utc,"残 82%",false},{utc,"追加 2 USD",false}};
+        assert(!clock.autoBrowse(0));
+        clock.command(Action::Knob,50);
+        clock.command(Action::Center,100);
+        assert(clock.modeScroll && screen(clock,100,utc).main=="自動 ON");
+        assert(!clock.autoBrowse(1400));
+        clock.command(Action::HoldKnob,1500);
+        assert(screen(clock,1500,utc).modeScroll);
+        assert(clock.autoBrowse(16500));
+        auto quota=screen(clock,16500,utc);
+        assert(quota.servicePage==6 && quota.main=="残 82%");
+        assert(paint(quota,font,font,font,0).advanceAfter==3600);
+        clock.command(Action::Center,16600);
+        assert(clock.modeScroll && screen(clock,16600,utc).main=="追加 2 USD");
+        clock.alarmActive=true;
+        assert(!screen(clock,16950,utc).modeScroll && !clock.autoBrowse(16950));
+        clock.alarmActive=false;
+        clock.popupActive=true;
+        assert(!screen(clock,17000,utc).modeScroll && !clock.autoBrowse(17000));
+        clock.command(Action::Busy,17100);
+        assert(!clock.autoBrowse(17100));
+        clock.command(Action::Busy,17200);
+        assert(clock.autoBrowse(32200) && clock.nav.page[service]==7 && clock.selection==0);
+        assert(clock.autoBrowse(47200) && clock.nav.page[service]==0);
+        clock.command(Action::Knob,47250);
+        clock.command(Action::Center,47300);
+        assert(!clock.modeScroll && screen(clock,47300,utc).main=="自動 OFF");
+    }
+
+    Clock longSchedule;
+    longSchedule.modeScroll=true;
+    longSchedule.nav.category=1;
+    longSchedule.feed.generated=utc;
+    std::string title(120,'X');
+    longSchedule.feed.pages[1][0]={{utc,"01/01 12:00 "+title,true}};
+    auto schedule=screen(longSchedule,0,utc);
+    const int read=TextRun(title,font,font).readTime(developerWidth);
+    assert(read>modeScrollInterval);
+    assert(paint(schedule,font,font,font,0).advanceAfter==2400+read+3000);
+}
 int main() {
     Clock clock;
     assert(screen(clock,0,600).main=="時刻待ち");
@@ -91,6 +153,8 @@ int main() {
     Glyph digit{'?',6,5,{31},0};
     Font numbers{&digit,1};
     Font empty{&digit,0};
+    checkListWrap(utc);
+    checkModeScroll(numbers,utc);
     Clock menus;
     for (Level level:{Level::Category,Level::Menu}) {
         menus.nav.level=level;

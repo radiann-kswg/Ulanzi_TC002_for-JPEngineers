@@ -8,6 +8,7 @@
 #include <set>
 
 namespace tc {
+constexpr Millis modeScrollInterval=15000;
 inline const char* categoryName(int category) {
     static const char* names[]={"GitHub","Claude","Codex","時計"}; return names[category];
 }
@@ -29,6 +30,7 @@ struct Clock {
     size_t selection=0;
     Millis entered=0, noticeUntil=0;
     Millis autoAt=-1;
+    bool modeScroll=false;
     std::string notice;
     int noticeService=-1,noticePage=-1;
     bool popupActive=false;
@@ -103,6 +105,12 @@ struct Clock {
             return a==Action::Previous || a==Action::Next ? Sound::Rotate : Sound::Enter;
         }
         if (nav.busy) { intervalKey(busy,true,a,now); return Sound::Button; }
+        if (nav.level==Level::Menu && nav.category<3 && a==Action::Center) {
+            modeScroll=!modeScroll;
+            notice=modeScroll?"自動 ON":"自動 OFF";
+            noticeUntil=now+1200;
+            return Sound::Button;
+        }
         if (nav.level!=Level::Screen) return Sound::None;
         const int p=nav.page[nav.category];
         if (nav.category==3 && p==0) world.command(a);
@@ -137,7 +145,18 @@ struct Clock {
         }
         return std::max<size_t>(1,feed.pages[c][p].size());
     }
+    bool scrollsModes(Millis now) const {
+        return modeScroll && nav.category<3 && nav.level==Level::Screen && !nav.busy &&
+            !alarmActive && !popupActive && now>=noticeUntil;
+    }
     bool autoBrowse(Millis now) {
+        if (scrollsModes(now)) {
+            int& page=nav.page[nav.category];
+            page=(page+1)%Navigation::pageCount;
+            selection=0;
+            entered=now;
+            return true;
+        }
         if (nav.busy || nav.level!=Level::Screen || nav.category!=3 ||
             (nav.page[3]!=2 && nav.page[3]!=3) || itemCount()<2) return false;
         selection=(selection+1)%itemCount();

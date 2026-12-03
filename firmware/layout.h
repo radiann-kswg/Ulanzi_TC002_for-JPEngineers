@@ -15,7 +15,7 @@ struct Layout {
     int calendarPanel=-1, moonTenths=0;
     bool calendarHoliday=false;
     int service=-1, servicePage=-1;
-    bool menu=false, popup=false;
+    bool menu=false, popup=false, modeScroll=false;
 };
 
 inline int weekdayStyle(int weekday,bool holiday,WeekdayColoring mode) {

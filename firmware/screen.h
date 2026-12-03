@@ -70,7 +70,10 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
         }
         return v;
     }
-    if (c<3) { v.service=c; v.servicePage=p; }
+    if (c<3) {
+        v.service=c; v.servicePage=p;
+        v.modeScroll=clock.scrollsModes(now);
+    }
     if (p==7) {
         if (clock.selection%2==0) {
             v.main=clock.battery<0?"電池 ?":std::to_string(clock.battery)+"%";

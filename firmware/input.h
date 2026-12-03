@@ -47,6 +47,7 @@ public:
 
 enum class Level { Category, Menu, Screen };
 struct Navigation {
+    static constexpr int pageCount = 8;
     Level level = Level::Screen;
     int category = 3;
     std::array<int,4> page{{0,0,0,1}};
@@ -61,7 +62,7 @@ struct Navigation {
         if (a == Action::HoldKnob && level == Level::Menu) { level = Level::Screen; return true; }
         if ((a == Action::Next || a == Action::Previous) && level != Level::Screen) {
             int& index = level == Level::Category ? category : page[category];
-            const int count = level == Level::Category ? 4 : 8;
+            const int count = level == Level::Category ? 4 : pageCount;
             index = (index + count + (a == Action::Next ? 1 : -1)) % count;
             return true;
         }

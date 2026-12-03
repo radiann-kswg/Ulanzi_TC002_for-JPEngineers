@@ -65,7 +65,7 @@ std::string preferences() {
     s<<app.world.base<<' '<<app.world.summer<<' '<<app.volume<<' '<<app.timer.minutes<<' '
      <<app.pomo.focus<<' '<<app.pomo.rest<<' '<<app.busy.focus<<' '<<app.busy.rest<<' '
      <<app.feed.hasLocation<<' '<<std::setprecision(10)<<app.feed.latitude<<' '<<app.feed.longitude<<' '
-     <<static_cast<int>(app.weekdayColoring);
+     <<static_cast<int>(app.weekdayColoring)<<' '<<app.modeScroll;
     return s.str();
 }
 void loadPreferences() {
@@ -82,6 +82,8 @@ void loadPreferences() {
         int coloring;
         if (in>>coloring && coloring>=0 && coloring<=4)
             app.weekdayColoring=static_cast<WeekdayColoring>(coloring);
+        int modeScroll;
+        if (in>>modeScroll) app.modeScroll=modeScroll==1;
     }
     savedValues=preferences();
 }
@@ -189,10 +191,11 @@ void update() {
     if (!app.alarmActive) cue=preferSound(cue,button);
     Layout view=screen(app,now,utc);
     static Layout last;
-    static Millis animationTime=0,entered=-1,redrawAt=0;
+    static Millis animationTime=0,entered=-1,redrawAt=0,modeScrollAt=0;
     static int nextStep=0,advanceAfter=0;
     bool same=!previous.empty() && entered==app.entered && view.main==last.main && view.sub==last.sub &&
-        view.service==last.service && view.servicePage==last.servicePage && view.menu==last.menu && view.popup==last.popup &&
+        view.service==last.service && view.servicePage==last.servicePage && view.menu==last.menu &&
+        view.popup==last.popup && view.modeScroll==last.modeScroll &&
         view.stampLine==last.stampLine && view.gauge==last.gauge && view.weekday==last.weekday &&
         view.weekdayStyle==last.weekdayStyle &&
         view.calendarHoliday==last.calendarHoliday &&
@@ -202,17 +205,23 @@ void update() {
     if (same && now<redrawAt) { sound(cue); return; }
     // Present every movement step even if a hardware call delayed this UI tick.
     animationTime=same?animationTime+nextStep:0;
-    if (same && advanceAfter && animationTime>=advanceAfter) {
+    if (same && advanceAfter && animationTime>=advanceAfter && (!view.modeScroll || now>=modeScrollAt)) {
         if (view.popup) {
             cue=preferSound(cue,app.nextPopup(app.mayShowPopup(cue,allowPopup)));
             view=screen(app,now,utc);
         } else if (app.autoBrowse(now)) view=screen(app,now,utc);
         animationTime=0;
     }
+    // Feed refreshes can restart the text animation without resetting the page's dwell time.
+    if (view.modeScroll && (!last.modeScroll || entered!=app.entered)) modeScrollAt=now+modeScrollInterval;
     Frame frame=paint(view,denki,nega,maru,animationTime);
     nextStep=frame.refreshAfter;
     advanceAfter=frame.advanceAfter;
-    if (advanceAfter) nextStep=std::min(nextStep,int(advanceAfter-animationTime));
+    if (advanceAfter) {
+        Millis delay=advanceAfter-animationTime;
+        if (view.modeScroll) delay=std::max(delay,modeScrollAt-now);
+        nextStep=std::min(nextStep,int(delay));
+    }
     redrawAt=now+nextStep;
     last=std::move(view); entered=app.entered;
     if (frame.pixels!=previous) {
