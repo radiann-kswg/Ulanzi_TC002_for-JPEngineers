@@ -20,6 +20,8 @@ def apply(root):
     style.configure(".", background=BASE, foreground=TEXT, font=(FONT, 10),
                     troughcolor=FIELD, bordercolor=EDGE, focuscolor=ACCENT)
     style.configure("Card.TFrame", background=PANEL)
+    style.configure("Card.TCheckbutton", background=PANEL, focuscolor=ACCENT)
+    style.map("Card.TCheckbutton", background=[("active", PANEL)])
     for name, background, color, size, weight in (
         ("Card.TLabel", PANEL, TEXT, 10, "normal"),
         ("CardTitle.TLabel", PANEL, TEXT, 12, "bold"),

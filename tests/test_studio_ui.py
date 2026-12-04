@@ -135,6 +135,21 @@ class StudioWindowTests(unittest.TestCase):
         self.assertEqual(self.app.status.text.get(),
                          "時計カテゴリの自動送りはオンです。巡回対象は「世界時計・時刻」です。")
 
+    def test_claude_projects_checkbox_uses_saved_bridge_settings(self):
+        settings = self.app.settings
+        checkbox = next(w for w in descendants(settings) if isinstance(w, ttk.Checkbutton)
+                        and w.cget("text") == "Claude Projects の作業中を取得")
+        self.assertTrue(checkbox.instate(["!selected"]))
+        checkbox.invoke()
+        self.assertTrue(settings.dirty)
+        self.assertFalse(self.path.exists())
+        self.key(checkbox, "<Control-s>")
+        self.assertIs(json.loads(self.path.read_text(encoding="utf-8"))["claudeProjects"], True)
+        self.assertFalse(settings.dirty)
+        checkbox.invoke()
+        settings.save_button.invoke()
+        self.assertIs(json.loads(self.path.read_text(encoding="utf-8"))["claudeProjects"], False)
+
     def test_recovery_cancels_before_starting_a_device_operation(self):
         self.app.show_page("setup")
         page = self.app.pages["setup"]

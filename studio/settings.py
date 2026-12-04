@@ -16,6 +16,7 @@ class Fields:
     repos: str
     adb: str
     weekday_coloring: str
+    claudeProjects: str = "0"
 
     @classmethod
     def from_document(cls, document):
@@ -36,7 +37,8 @@ class Fields:
         if coloring not in config.WEEKDAY_COLORINGS:
             raise ValueError("曜日配色の設定を確認してください。")
         return cls(optional("device"), str(place["name"]), str(place["lat"]), str(place["lon"]),
-                   optional("owner"), ", ".join(repos), optional("adb"), coloring)
+                   optional("owner"), ", ".join(repos), optional("adb"), coloring,
+                   "1" if config.claude_projects_enabled(document) else "0")
 
     def apply(self, document):
         updated = document.copy()
@@ -72,6 +74,9 @@ class Fields:
         if self.weekday_coloring not in config.WEEKDAY_COLORINGS:
             raise ValueError("曜日配色の設定を確認してください。")
         updated["weekdayColoring"] = self.weekday_coloring
+        if self.claudeProjects not in ("0", "1"):
+            raise ValueError("Claude Projects の設定を確認してください。")
+        updated["claudeProjects"] = self.claudeProjects == "1"
         return updated
 
 

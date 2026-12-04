@@ -15,6 +15,13 @@ WEEKDAY_COLORINGS = weekday_colors.VALUES
 DEFAULT_WEEKDAY_COLORING = weekday_colors.DEFAULT
 
 
+def claude_projects_enabled(document):
+    value = document.get("claudeProjects", False)
+    if type(value) is not bool:
+        raise ValueError("claudeProjects には true または false を指定してください。")
+    return value
+
+
 def adb_command(document, selected_ide=None, *, paths=STUDIO_PATHS):
     if document.get("adb"):
         return document["adb"]
@@ -51,6 +58,7 @@ def settings(path):
     document["repos"] = list(dict.fromkeys(github.repository(r) for r in document.get("repos", [])))
     document.setdefault("weekdayColoring", DEFAULT_WEEKDAY_COLORING)
     weekday_colors.validate(document["weekdayColoring"])
+    document["claudeProjects"] = claude_projects_enabled(document)
     return document
 
 

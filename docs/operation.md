@@ -126,6 +126,7 @@ py -3.12 -m bridge set-place "新宿区" --lat 35.6938 --lon 139.7034
 | Codex | 自動化の定義と繰り返しから次の予定を計算します。残率はApp Serverの契約枠。共有サーバーがある場合はセッション状態を照会します。プロジェクトフックでも進行状況を取得できます。 |
 | Claude Code | `claude agents --json --all` とプロジェクトフックを使います。正常応答、入力／承認待ち、失敗・中断を区別します。Claude CodeのステータスラインJSONに含まれる5時間／7日枠は、`scripts/receive-hook.py statusline` に標準入力で渡せます。 |
 | Claude DesktopのCode・Cowork | ホストが対応するフックの状態を受け取れます。Coworkの状態、Code・Coworkの予定など、ホストが提供しない項目は下記の日時付き取込を使います。Codeの予定ファイルは削除後も残り、有効状態・実行時刻を含みません。[Claudeの予定管理](https://code.claude.com/docs/en/desktop-scheduled-tasks) |
+| Claude Desktop の Projects | Windows で開いている Projects の「概要」→「スレッド」に表示された実行中のスレッドを「作業状況」と「件数」に反映します。[Projects の状態表示](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) |
 | Claude Desktopの利用枠 | 同じ組織でログインしたClaude Codeの利用状況照会から、5時間枠・7日枠の残率とリセット時刻を取得します。Desktopの履歴からも残率と追加予算の消費率を取得します。10分を超えた記録には `OLD` と記録日時が付きます。 |
 | 追加額・予算 | GitHubは個人の月別請求レポートの追加利用額（USD）、Codexは個人予算がある場合に使用量と上限（cr）を表示します。Claudeのゲートウェイが予算を返す場合は、概算消費額に「約」を付けます。消費率だけを確認できた場合は「予算 25%使用」のように表示します。サービス画面で確認した実額は日時付きで取り込めます。[GitHubの請求レポート](https://docs.github.com/en/rest/billing/usage#get-billing-ai-credit-usage-report-for-a-user)・[Claude Codeの予算情報](https://code.claude.com/docs/en/statusline#spend-limit-fields) |
 
@@ -134,6 +135,12 @@ GitHubの月別請求レポートを読めない場合も、AIクレジット制
 このプロジェクトでのフックの登録は `scripts/setup-hooks.py` で再現できます。Codexはアプリ設定のHooksで受信用コマンドへの信頼を確認すると有効になります。Claude側は次の対象セッションでプロジェクト設定を読み込みます。フックはセッションIDのハッシュ、短い表示名、状態と時刻を記録します。時計からレビュー承認・タスク実行を行う操作はありません。[Codexのフック](https://developers.openai.com/codex/hooks/)・[Claudeのフック](https://code.claude.com/docs/en/hooks)・[Claudeの状態一覧](https://code.claude.com/docs/en/agent-view)
 
 PCブリッジを再起動すると利用枠の収集が始まります。Claude Desktopで複数の組織を利用している場合は、`bridge/local.json` の `claudeOrganization` に対象の組織UUIDを指定してください。収集結果は `py -3.12 -m bridge status` で確認できます。
+
+### Claude Projects
+
+Windows 設定アプリの「OS セットアップ」→「PC 用ツールを準備」で依存パッケージを入れます。「接続と表示」→「PC ブリッジ」で「Claude Projects の作業中を取得」をチェックして設定を保存し、ブリッジを起動します。手動設定では `bridge/local.json` に `"claudeProjects": true` を指定します。
+
+Windows 版 Claude Desktop の日本語または英語の画面で、対象プロジェクトの「概要」→「スレッド」を表示します。実行中の件数と短い表示名が時計に届きます。概要を閉じると、次に時計へ配信したときに「Projects 概要 未取得」と表示します。アクセシビリティ機能からスレッドの見出しと状態を読み取ります。プロジェクトの会話本文やログイン情報の登録は不要です。
 
 ### ChatGPT Dot の新着を受け取る
 

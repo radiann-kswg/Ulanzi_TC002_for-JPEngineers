@@ -126,8 +126,12 @@ class SettingsPage(ttk.Frame):
         controls.grid(row=6, column=0, columnspan=2, sticky="ew")
         controls.columnconfigure(0, weight=1)
         self.hint(controls, 1, "PC が取得した天気や開発情報を時計に送ります。")
+        ttk.Checkbutton(controls, text="Claude Projects の作業中を取得", style="Card.TCheckbutton",
+                        variable=self.variables["claudeProjects"], onvalue="1", offvalue="0").grid(
+            row=2, column=0, sticky="w", pady=(8, 0))
+        self.hint(controls, 3, "Claude Desktop で開いている概要の「スレッド」が対象です。")
         buttons = ttk.Frame(controls, style="Card.TFrame")
-        buttons.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        buttons.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
         self.bridge_buttons = []
         for label, action in (("保存して起動", "start"), ("停止", "stop"), ("状態を確認", "status")):
             button = ttk.Button(buttons, text=label, command=lambda op=action: self.operate(op))

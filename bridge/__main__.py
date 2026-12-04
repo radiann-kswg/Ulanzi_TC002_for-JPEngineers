@@ -13,7 +13,7 @@ import time
 import uuid
 from contextlib import contextmanager
 
-from . import claude_desktop, desktop, github, holiday_calendar, manual, schedules, store, weather
+from . import claude_desktop, claude_projects, desktop, github, holiday_calendar, manual, schedules, store, weather
 from .config import CONFIG, adb_command, settings, update
 from .usage import claude_statusline
 
@@ -65,6 +65,8 @@ def jobs(conf,db):
         "github.quota":(300,lambda old,t:github.quota()),
         "github.billing":(1800,lambda old,t:github.billing(t)),
     }
+    if conf.get("claudeProjects"):
+        tasks["claude.projects"] = (15, lambda old, t: claude_projects.collect(t))
     if conf.get("owner"):
         owner=conf["owner"]
         def owned(collect,old,t):
@@ -88,6 +90,11 @@ def jobs(conf,db):
 def serve(db,conf,device,once,out,reload_config=lambda:False):
     dbpath=db.execute("PRAGMA database_list").fetchone()[2]
     tasks=jobs(conf,dbpath)
+    if "claude.projects" in tasks:
+        store.save(db, "claude.projects", {}, 0, 0)
+    else:
+        with db:
+            db.execute("DELETE FROM sources WHERE name='claude.projects'")
     # Cache keys reflect the selected repository set and place; old data must never migrate.
     selectors={"repos":[conf.get("owner")]+conf["repos"],"place":conf["place"]}
     old=store.previous(db,"selectors")

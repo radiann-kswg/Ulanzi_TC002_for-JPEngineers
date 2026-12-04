@@ -100,6 +100,7 @@ def snapshot(db, place, now, weekday_coloring="all_holidays"):
     sessions = defaultdict(dict)
     coverage = defaultdict(list)
     scope_sources=defaultdict(set)
+    project_coverage = None
     schedule_scope = {}
     holiday_rows = set()
     inbox=db.execute("SELECT stamp,ttl,failed FROM sources WHERE name='github.alerts'").fetchone()
@@ -108,6 +109,10 @@ def snapshot(db, place, now, weekday_coloring="all_holidays"):
             "SELECT * FROM sources ORDER BY name"):
         data = json.loads(raw)
         stale = bool(failure or now - stamp > ttl or stamp > now + 90)
+        if source == "claude.projects":
+            project_coverage = (stamp, not stale and "sessionScope" in data)
+            if not project_coverage[1]:
+                continue
         manual = source.startswith("manual")
         for holiday in data.get("holidays", []):
             if (isinstance(holiday, dict) and isinstance(holiday.get("date"), str) and
@@ -180,10 +185,15 @@ def snapshot(db, place, now, weekday_coloring="all_holidays"):
             for rank,label,_,at,stale in matches:
                 pages[c,page].append((at,stale,label))
             if not matches: pages[c,page].append((stamp,old,"該当なし"))
-        prefix="確認分 " if missing else ""
+        prefix="確認分 " if missing or (c == 1 and project_coverage is not None) else ""
         pages[c,4].append((stamp,old,prefix+f"作業 {counts[0]} 待ち {counts[1]}"))
         for scope in missing:
             for page in (2,3,4,5): pages[c,page].append((stamp,old,scope))
+    if project_coverage is not None:
+        stamp, visible = project_coverage
+        text = "Projects 開いた概要のみ" if visible else "Projects 概要 未取得"
+        for page in (2, 4):
+            pages[1, page].append((stamp if visible else now, False, text))
     for c in range(3):
         left=groups.get(f"{c}.left")
         pages[c,6].append((left[1],left[2],"残 "+left[3]) if left else (0,False,"残 取得不可"))
