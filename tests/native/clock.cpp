@@ -20,11 +20,63 @@ void counterTicks(int page,bool busy) {
     assert(advance(8000)==Sound::None);
 }
 
+void clockRotationChimes(time_t boundary,Sound expected) {
+    Clock clock;
+    clock.clockScroll=true;
+    clock.world.base=60;
+    clock.nav.page[3]=0;
+    assert(clock.advance(0,boundary-31)==Sound::None);
+    assert(!clock.rotateClockPage(0));
+    clock.advance(15000,boundary-16);
+    assert(clock.rotateClockPage(15000) && clock.nav.page[3]==1);
+    assert(clock.advance(16000,boundary-15)==Sound::Tick);
+    clock.advance(30000,boundary-1);
+    assert(clock.rotateClockPage(30000) && clock.nav.page[3]==2);
+    assert(clock.advance(31000,boundary)==expected);
+    assert(clock.advance(31050,boundary)==Sound::None);
+    assert(clock.advance(32000,boundary+1)==Sound::Tick);
+}
+
 int main() {
     counterTicks(4,false);
     counterTicks(5,false);
     counterTicks(6,false);
     counterTicks(1,true);
+
+    const time_t midnight=1704034800;
+    clockRotationChimes(midnight+60,Sound::Minute);
+    clockRotationChimes(midnight+3600,Sound::Hour1);
+    for (unsigned mask : {0u,3u,4u}) {
+        Clock calendar;
+        calendar.nav.page[3]=2;
+        calendar.clockScroll=true;
+        calendar.clockScrollTargets=mask;
+        calendar.stopwatch.toggle(0);
+        assert(calendar.advance(0,midnight-1)==Sound::None);
+        assert(calendar.advance(1000,midnight)==(mask==4 ? Sound::Midnight : Sound::StopwatchTick));
+        assert(calendar.advance(2000,midnight+1)==(mask==4 ? Sound::Tick : Sound::StopwatchTick));
+    }
+    Clock zoneChange;
+    zoneChange.clockScroll=true;
+    zoneChange.world.base=60;
+    zoneChange.nav.page[3]=2;
+    assert(!zoneChange.rotateClockPage(0));
+    assert(zoneChange.advance(15000,midnight-1)==Sound::None);
+    assert(zoneChange.rotateClockPage(15000,true) && zoneChange.nav.page[3]==0);
+    assert(zoneChange.advance(16000,midnight)==Sound::Minute);
+    assert(zoneChange.advance(16001,midnight)==Sound::None);
+
+    Clock boundary;
+    boundary.clockScroll=true;
+    boundary.nav.page[3]=2;
+    assert(!boundary.rotateClockPage(0));
+    assert(boundary.advance(14000,midnight-1)==Sound::None);
+    assert(boundary.advance(15000,midnight)==Sound::Midnight);
+    assert(boundary.rotateClockPage(15000,true) && boundary.nav.page[3]==0);
+    assert(boundary.advance(15050,midnight)==Sound::None);
+    assert(boundary.advance(15100,midnight-1)==Sound::None);
+    assert(boundary.advance(15200,midnight)==Sound::None);
+    assert(boundary.advance(16000,midnight+1)==Sound::Tick);
 
     Clock app;
     auto t=1704034800;

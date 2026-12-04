@@ -51,10 +51,8 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
         v.main=nav.level==Level::Category?categoryName(c):pageName(c,p);
         v.menu=true;
         v.servicePage=nav.level==Level::Category?-1:p;
-        if (c<3) {
-            v.service=c;
-            v.modeScroll=nav.level==Level::Menu && clock.modeScroll;
-        }
+        if (c<3) v.service=c;
+        if (nav.level==Level::Menu) v.modeScroll=c<3 ? clock.modeScroll : (p<clockScrollPageCount && clock.clockScroll);
         v.color=blue; return v;
     }
     if (nav.busy || (c==3 && p==4)) {
@@ -177,6 +175,7 @@ inline Frame paint(const Layout& view,const Font& denki,const Font& nega,const F
     if (view.menu) {
         line(frame,view.main,denki,maru,2,view.color,elapsed);
         menuBar(frame,view.servicePage<0?3:view.servicePage,view.servicePage<0?4:8,view.color);
+        if (view.modeScroll) for (int x=8;x<11;++x) frame.pixel(x,15,green);
         return frame;
     }
     if (view.calendarPanel>=0) {

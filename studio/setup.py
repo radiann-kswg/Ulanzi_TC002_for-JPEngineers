@@ -171,14 +171,19 @@ class ModeScrollSettings:
     mask: int
 
 
-def configure_mode_scroll(address, adb, option=None, enabled=None):
-    """Read the live settings or change one option and return the clock's saved state."""
-    operations = {"across": 3, "github": 4, "claude": 5, "codex": 6}
+def _scroll_operation(operations, option, enabled):
     if option is None:
         if enabled is not None:
             raise ValueError("変更する項目を指定してください。")
-    elif option not in operations or not isinstance(enabled, bool):
+        return None
+    if option not in operations or not isinstance(enabled, bool):
         raise ValueError("無効な自動送り設定です。")
+    return operations[option]
+
+
+def configure_mode_scroll(address, adb, option=None, enabled=None):
+    """Read the live settings or change one option and return the clock's saved state."""
+    operation = _scroll_operation({"across": 3, "github": 4, "claude": 5, "codex": 6}, option, enabled)
     request = _mode_scroll_mailbox(address, adb)
 
     def read_settings(pid, operation, value=None):
@@ -191,8 +196,34 @@ def configure_mode_scroll(address, adb, option=None, enabled=None):
         return clock_pid, ModeScrollSettings(reply[1] == "1", reply[2] == "1", int(reply[3]))
 
     pid, saved = read_settings(0, -2)
-    if option is not None:
-        _, saved = read_settings(pid, operations[option], int(enabled))
+    if operation is not None:
+        _, saved = read_settings(pid, operation, int(enabled))
+    return saved
+
+
+@dataclass(frozen=True)
+class ClockScrollSettings:
+    enabled: bool
+    mask: int
+
+
+def configure_clock_scroll(address, adb, option=None, enabled=None):
+    """Read or update automatic rotation within the clock category."""
+    operation = _scroll_operation({"auto": 7, "world": 8, "clock": 9, "calendar": 10}, option, enabled)
+    request = _mode_scroll_mailbox(address, adb)
+
+    def read_settings(pid, command, value=None):
+        clock_pid, reply = request(pid, command, value)
+        if len(reply) == 3 and reply[0] == "2":
+            raise RuntimeError("時計に設定を保存できませんでした。")
+        if (len(reply) != 3 or reply[0] != "0" or reply[1] not in ("0", "1") or
+                len(reply[2]) != 1 or reply[2] not in "01234567"):
+            raise RuntimeError("時計から巡回対象を読み取れませんでした。")
+        return clock_pid, ClockScrollSettings(reply[1] == "1", int(reply[2]))
+
+    pid, saved = read_settings(0, -3)
+    if operation is not None:
+        _, saved = read_settings(pid, operation, int(enabled))
     return saved
 
 

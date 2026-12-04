@@ -9,6 +9,8 @@
 
 namespace tc {
 constexpr Millis modeScrollInterval=15000;
+constexpr int clockScrollPageCount=3;
+constexpr unsigned allClockScrollTargets=(1u<<clockScrollPageCount)-1;
 inline const char* categoryName(int category) {
     static const char* names[]={"GitHub","Claude","Codex","時計"}; return names[category];
 }
@@ -32,6 +34,9 @@ struct Clock {
     Millis autoAt=-1;
     bool modeScroll=false;
     bool modeScrollAcross=false;
+    bool clockScroll=false;
+    unsigned clockScrollTargets=allClockScrollTargets;
+    Millis clockScrollAt=-1;
     std::string notice;
     int noticeService=-1,noticePage=-1;
     bool popupActive=false;
@@ -93,6 +98,7 @@ struct Clock {
 
     Sound command(Action a,Millis now) {
         if (a==Action::None) return Sound::None;
+        clockScrollAt=-1;
         noticeUntil=0;
         popupActive=false;
         noticeService=noticePage=-1;
@@ -113,9 +119,11 @@ struct Clock {
             noticeUntil=now+1200;
             return Sound::Button;
         }
-        if (nav.level==Level::Menu && nav.category<3 && a==Action::Center) {
-            modeScroll=!modeScroll;
-            notice=modeScroll?"自動 ON":"自動 OFF";
+        if (nav.level==Level::Menu && a==Action::Center &&
+            (nav.category<3 || nav.page[3]<clockScrollPageCount)) {
+            bool& scroll=nav.category<3 ? modeScroll : clockScroll;
+            scroll=!scroll;
+            notice=scroll?"自動 ON":"自動 OFF";
             noticeUntil=now+1200;
             return Sound::Button;
         }
@@ -163,6 +171,27 @@ struct Clock {
     bool scrollsModes(Millis now) const {
         return modeScroll && nav.category<3 && nav.categoryEnabled(nav.category) && nav.level==Level::Screen && !nav.busy &&
             !alarmActive && !popupActive && now>=noticeUntil;
+    }
+    bool rotateClockPage(Millis now,bool calendarEntryFinished=false) {
+        const int current=nav.page[3];
+        if (!clockScroll || !clockScrollTargets || nav.category!=3 || current>=clockScrollPageCount ||
+            clockScrollTargets==(1u<<current) || nav.level!=Level::Screen || nav.busy || alarmActive ||
+            popupActive || now<noticeUntil) {
+            clockScrollAt=-1;
+            return false;
+        }
+        if (clockScrollAt<0) clockScrollAt=now+modeScrollInterval;
+        if (now<clockScrollAt || (current==2 && !calendarEntryFinished)) return false;
+        for (int step=1;step<clockScrollPageCount;++step) {
+            const int next=(current+step)%clockScrollPageCount;
+            if (!(clockScrollTargets & (1u<<next))) continue;
+            nav.page[3]=next;
+            selection=0;
+            entered=now;
+            clockScrollAt=now+modeScrollInterval;
+            return true;
+        }
+        return false;
     }
     bool autoBrowse(Millis now) {
         if (scrollsModes(now)) {
@@ -224,9 +253,11 @@ struct Clock {
 
     Sound advance(Millis now,time_t utc,bool allowPopup=true) {
         Sound cue=Sound::None;
-        const bool onDial=!nav.busy && nav.category==3 && nav.level==Level::Screen && nav.page[3]<=1;
+        const int clockPage=nav.page[3];
+        const bool onDial=!nav.busy && nav.category==3 && nav.level==Level::Screen &&
+            (clockPage<=1 || (clockScroll && clockPage==2 && (clockScrollTargets & (1u<<2))));
         const bool otherJstChime=nav.busy || (nav.category<3 && nav.level==Level::Screen);
-        const int offset=onDial && nav.page[3]==0 ? world.offset() :
+        const int offset=onDial && clockPage==0 ? world.offset() :
             (onDial || otherJstChime ? 540 : noChimeOffset);
         const int64_t delta=int64_t(utc)-lastSecond;
         if (!onDial) {
@@ -238,9 +269,9 @@ struct Clock {
                 else cue=Sound::Tick;
             }
         }
-        if (offset!=noChimeOffset && offset==lastChimeOffset && usableEpoch(utc) && delta>0 && delta<=3) {
+        if (offset!=noChimeOffset && usableEpoch(utc) && delta>0 && delta<=3) {
             auto t=localFields(utc,offset);
-            if (t.tm_sec<delta && t.tm_min==0) {
+            if (offset==lastChimeOffset && t.tm_sec<delta && t.tm_min==0) {
                 const int64_t boundary=int64_t(utc)-t.tm_sec;
                 if (boundary!=lastHourBoundary) {
                     lastHourBoundary=boundary;

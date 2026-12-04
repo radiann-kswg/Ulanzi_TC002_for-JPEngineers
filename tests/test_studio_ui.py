@@ -112,6 +112,29 @@ class StudioWindowTests(unittest.TestCase):
         self.assertIn("有効なモードを横断", self.app.status.text.get())
         self.assertIn("GitHub・Codex", self.app.status.text.get())
 
+    def test_clock_rotation_controls_show_the_selected_targets(self):
+        from studio.setup import ClockScrollSettings
+
+        def execute(title, worker):
+            self.app.status.message(worker())
+
+        card = next(w.master for w in descendants(self.app.settings)
+                    if isinstance(w, ttk.Label) and w.cget("text") == "時計カテゴリの自動送り")
+        enable = next(w for w in descendants(card) if isinstance(w, ttk.Button) and w.cget("text") == "オンにする")
+        calendar_label = next(w for w in card.winfo_children()
+                              if isinstance(w, ttk.Label) and w.cget("text") == "カレンダー（暦）")
+        row = card.grid_slaves(row=int(calendar_label.grid_info()["row"]), column=1)[0]
+        exclude = next(w for w in row.winfo_children() if w.cget("text") == "巡回から外す")
+        with patch.object(self.app.status, "run", side_effect=execute), \
+             patch("studio.settings_page.device_target", return_value=("192.0.2.20", "adb")), \
+             patch("studio.settings_page.configure_clock_scroll", return_value=ClockScrollSettings(True, 3)) as change:
+            enable.invoke()
+            change.assert_called_once_with("192.0.2.20", "adb", "auto", True)
+            exclude.invoke()
+            self.assertEqual(change.call_args.args, ("192.0.2.20", "adb", "calendar", False))
+        self.assertEqual(self.app.status.text.get(),
+                         "時計カテゴリの自動送りはオンです。巡回対象は「世界時計・時刻」です。")
+
     def test_recovery_cancels_before_starting_a_device_operation(self):
         self.app.show_page("setup")
         page = self.app.pages["setup"]

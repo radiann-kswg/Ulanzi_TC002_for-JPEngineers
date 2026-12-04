@@ -67,6 +67,33 @@ class SetupTest(unittest.TestCase):
                 setup.configure_mode_scroll("192.0.2.1", "adb", "across", True)
             self.assertEqual([call.args for call in request.call_args_list], [(0, -2, None), (42, 3, 1)])
 
+    def test_clock_scroll_options_are_separate_from_developer_modes(self):
+        target = ("192.0.2.1", "adb")
+        with patch.object(setup, "_mode_scroll_mailbox") as mailbox:
+            request = mailbox.return_value
+            request.return_value = (42, ["0", "0", "7"])
+            self.assertEqual(setup.configure_clock_scroll(*target), setup.ClockScrollSettings(False, 7))
+            request.assert_called_once_with(0, -3, None)
+
+            for option, code, mask in (("auto", 7, 7), ("world", 8, 6), ("clock", 9, 5), ("calendar", 10, 3)):
+                with self.subTest(option=option):
+                    request.reset_mock()
+                    enabled = option == "auto"
+                    request.side_effect = [(42, ["0", "0", "7"]), (42, ["0", str(int(enabled)), str(mask)])]
+                    self.assertEqual(setup.configure_clock_scroll(*target, option, enabled),
+                                     setup.ClockScrollSettings(enabled, mask))
+                    self.assertEqual([call.args for call in request.call_args_list],
+                                     [(0, -3, None), (42, code, int(enabled))])
+
+            request.reset_mock()
+            request.side_effect = [(42, ["0", "0", "7"]), (42, ["2", "0", "7"])]
+            with self.assertRaisesRegex(RuntimeError, "時計に設定を保存できません"):
+                setup.configure_clock_scroll(*target, "auto", True)
+            request.reset_mock()
+            with self.assertRaises(ValueError):
+                setup.configure_clock_scroll(*target, "across", True)
+            request.assert_not_called()
+
     def test_imports_factory_controls_and_preserves_previous_sounds_on_partial_pull(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(setup, "PROJECT", Path(temp)):
             (Path(temp) / ".project").touch()

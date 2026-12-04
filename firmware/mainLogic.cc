@@ -69,7 +69,8 @@ std::string preferences() {
      <<app.pomo.focus<<' '<<app.pomo.rest<<' '<<app.busy.focus<<' '<<app.busy.rest<<' '
      <<app.feed.hasLocation<<' '<<std::setprecision(10)<<app.feed.latitude<<' '<<app.feed.longitude<<' '
      <<static_cast<int>(app.weekdayColoring)<<' '<<app.modeScroll<<' '
-     <<app.modeScrollAcross<<' '<<app.nav.enabledModes;
+     <<app.modeScrollAcross<<' '<<app.nav.enabledModes<<' '
+     <<app.clockScroll<<' '<<app.clockScrollTargets;
     return s.str();
 }
 void loadPreferences() {
@@ -91,6 +92,10 @@ void loadPreferences() {
         int across,modes;
         if (in>>across) app.modeScrollAcross=across==1;
         if (in>>modes && modes>=0 && modes<=7) app.nav.enabledModes=modes;
+        int clockScroll,clockTargets;
+        if (in>>clockScroll) app.clockScroll=clockScroll==1;
+        if (in>>clockTargets && clockTargets>=0 && unsigned(clockTargets)<=allClockScrollTargets)
+            app.clockScrollTargets=clockTargets;
     }
     savedValues=preferences();
 }
@@ -115,18 +120,25 @@ void pollModeScrollRequest(Millis now) {
         id.find_first_not_of("0123456789abcdef")!=std::string::npos) return;
     // Legacy clients read/write the master switch. New clients can address one preference at a time.
     const bool legacy=operation>=-1 && operation<=1;
-    const bool query=operation==-1 || operation==-2;
+    const bool clockRequest=operation==-3 || (operation>=7 && operation<=10);
+    const bool query=operation>=-3 && operation<=-1;
     if (query ? pid!=0 : pid!=getpid()) return;
     int value=0;
-    if (!legacy && !query && (operation<3 || operation>6 || !(in>>value) || (value!=0 && value!=1))) return;
+    if (!legacy && !query && (operation<3 || operation>10 || !(in>>value) || (value!=0 && value!=1))) return;
     const bool previousScroll=app.modeScroll,previousAcross=app.modeScrollAcross;
     const unsigned previousModes=app.nav.enabledModes;
+    const bool previousClockScroll=app.clockScroll;
+    const unsigned previousClockTargets=app.clockScrollTargets;
     if (!query) {
         if (legacy) app.modeScroll=operation==1;
         else if (operation==3) app.modeScrollAcross=value==1;
-        else {
+        else if (operation<=6) {
             const unsigned bit=1u<<(operation-4);
             app.nav.enabledModes=value ? previousModes|bit : previousModes&~bit;
+        } else if (operation==7) app.clockScroll=value==1;
+        else {
+            const unsigned bit=1u<<(operation-8);
+            app.clockScrollTargets=value ? previousClockTargets|bit : previousClockTargets&~bit;
         }
     }
     int status=0;
@@ -134,12 +146,19 @@ void pollModeScrollRequest(Millis now) {
         app.modeScroll=previousScroll;
         app.modeScrollAcross=previousAcross;
         app.nav.enabledModes=previousModes;
+        app.clockScroll=previousClockScroll;
+        app.clockScrollTargets=previousClockTargets;
         status=2;
-    } else if (app.nav.enabledModes!=previousModes) app.leaveDisabledMode(now);
+    } else {
+        if (app.nav.enabledModes!=previousModes) app.leaveDisabledMode(now);
+        if (app.clockScroll!=previousClockScroll || app.clockScrollTargets!=previousClockTargets)
+            app.clockScrollAt=-1;
+    }
     const char* temp="/tmp/tc002-mode-scroll.response.new";
     std::ofstream reply(temp);
     reply<<id<<' '<<getpid()<<' ';
     if (legacy) reply<<(status ? status : int(app.modeScroll));
+    else if (clockRequest) reply<<status<<' '<<app.clockScroll<<' '<<app.clockScrollTargets;
     else reply<<status<<' '<<app.modeScroll<<' '<<app.modeScrollAcross<<' '<<app.nav.enabledModes;
     reply<<'\n'; reply.close();
     if (reply) rename(temp,"/tmp/tc002-mode-scroll.response");
@@ -240,6 +259,7 @@ void update() {
     const bool allowPopup=canInterrupt(playing,Sound::Notification) || !effectBusy();
     auto cue=app.advance(now,utc,allowPopup);
     if (!app.alarmActive) cue=preferSound(cue,button);
+    app.rotateClockPage(now,!usableEpoch(utc));
     Layout view=screen(app,now,utc);
     static Layout last;
     static Millis animationTime=0,entered=-1,redrawAt=0,modeScrollAt=0;
@@ -260,7 +280,9 @@ void update() {
         if (view.popup) {
             cue=preferSound(cue,app.nextPopup(app.mayShowPopup(cue,allowPopup)));
             view=screen(app,now,utc);
-        } else if (app.autoBrowse(now)) view=screen(app,now,utc);
+        } else if ((view.calendarPanel>=0 && app.rotateClockPage(now,true)) || app.autoBrowse(now)) {
+            view=screen(app,now,utc);
+        }
         animationTime=0;
     }
     // Feed refreshes can restart the text animation without resetting the page's dwell time.

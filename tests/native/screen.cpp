@@ -147,6 +147,40 @@ static void checkModeScrollAcross(time_t utc) {
     assert(clock.nav.category==3 && clock.nav.page[3]==1);
     assert(!screen(clock,78000,utc).modeScroll && !clock.autoBrowse(93000));
 }
+
+static void checkClockScroll(const Font& font,time_t utc) {
+    Clock clock;
+    assert(!clock.clockScroll && clock.clockScrollTargets==7);
+    clock.nav.page[3]=0;
+    clock.command(Action::Knob,0);
+    clock.command(Action::Center,100);
+    assert(clock.clockScroll && !clock.modeScroll && screen(clock,100,utc).main=="自動 ON");
+    auto menu=paint(screen(clock,1300,utc),font,font,font,0);
+    assert(rgb(menu,8,15)==green);
+    clock.command(Action::HoldKnob,1400);
+    assert(!clock.rotateClockPage(1400) && !clock.rotateClockPage(16399));
+    assert(clock.rotateClockPage(16400) && clock.nav.page[3]==1);
+    assert(clock.rotateClockPage(31400) && screen(clock,31400,utc).calendarPanel==0);
+    assert(clock.autoBrowse(35900) && screen(clock,35900,utc).calendarPanel==1);
+    assert(clock.autoBrowse(40400) && screen(clock,40400,utc).calendarPanel==2);
+    assert(!clock.rotateClockPage(44900,true));
+    assert(clock.autoBrowse(44900) && screen(clock,44900,utc).calendarPanel==0);
+    assert(!clock.rotateClockPage(46400));
+    assert(clock.rotateClockPage(49400,true) && clock.nav.page[3]==0);
+
+    clock.clockScrollTargets=1u<<2;
+    assert(clock.rotateClockPage(64400) && clock.nav.page[3]==2);
+    assert(!clock.rotateClockPage(79400,true));
+    assert(clock.autoBrowse(79400) && screen(clock,79400,utc).calendarPanel==1);
+    clock.clockScrollTargets=0;
+    clock.command(Action::Knob,79500);
+    clock.command(Action::Previous,79600);
+    clock.command(Action::Previous,79700);
+    clock.command(Action::HoldKnob,79800);
+    assert(clock.nav.page[3]==0 && !clock.world.summer);
+    clock.command(Action::Center,79900);
+    assert(clock.world.summer && clock.clockScroll && !clock.rotateClockPage(94900));
+}
 int main() {
     Clock clock;
     assert(screen(clock,0,600).main=="時刻待ち");
@@ -237,6 +271,7 @@ int main() {
     checkModeScroll(numbers,utc);
     checkModeScrollAcrossShortcut(utc);
     checkModeScrollAcross(utc);
+    checkClockScroll(numbers,utc);
     Clock menus;
     for (Level level:{Level::Category,Level::Menu}) {
         menus.nav.level=level;
