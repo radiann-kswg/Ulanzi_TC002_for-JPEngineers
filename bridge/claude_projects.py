@@ -86,13 +86,22 @@ def _collect_rows(thread_list, project, now):
     return {"sessionScope": 1, "sessions": rows, "observedAt": now}
 
 
+def _matching_tabs(tabs, labels):
+    # A pending-thread badge can be part of the accessibility name.
+    return [tab for tab, name in tabs if any(
+        name == label or (name.startswith(label) and name[len(label):len(label)+1].isspace())
+        for label in labels
+    )]
+
+
 def _thread_list_blocks(document):
     panels = [panel for panel in document.overview_panels() if panel.visible]
     if len(panels) != 1:
         raise _Unavailable("Open the Claude Desktop project Overview")
     panel = panels[0]
-    threads = panel.tabs(THREADS)
-    context = panel.tabs(CONTEXT)
+    tabs = [(tab, tab.name or "") for tab in panel.tabs()]
+    threads = _matching_tabs(tabs, THREADS)
+    context = _matching_tabs(tabs, CONTEXT)
     if len(threads) != 1 or len(context) != 1 or threads[0].selected is False or context[0].selected is True:
         raise _Unavailable("Select Threads in the Claude Desktop project Overview")
 
@@ -199,8 +208,8 @@ class _UIANode:
     def overview_panels(self):
         return self._find(self.api.TreeScope_Descendants, self.api.UIA_GroupControlTypeId, OVERVIEW)
 
-    def tabs(self, names):
-        return self._find(self.api.TreeScope_Descendants, self.api.UIA_TabItemControlTypeId, names)
+    def tabs(self):
+        return self._find(self.api.TreeScope_Descendants, self.api.UIA_TabItemControlTypeId)
 
     def children(self):
         walker = self.automation.ControlViewWalker

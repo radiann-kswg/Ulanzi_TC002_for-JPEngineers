@@ -33,19 +33,19 @@ class Node:
             yield child
             yield from child.descendants()
 
-    def tabs(self, names):
-        return [node for node in self.descendants() if node.role == "tab" and node.name in names]
+    def tabs(self):
+        return [node for node in self.descendants() if node.role == "tab"]
 
     def overview_panels(self):
         return [node for node in self.children() if node.role == "group" and node.name in claude_projects.OVERVIEW]
 
 
-def document(*rows, language="ja", selected=True, value=URL, flattened=False):
+def document(*rows, language="ja", selected=True, value=URL, flattened=False, threads_tab=None):
     overview, threads, context = ("概要", "スレッド", "コンテキスト") if language == "ja" else (
         "Overview", "Threads", "Context",
     )
     toolbar = Node("toolbar", overview, children=(
-        Node("tab", threads, selected=selected),
+        Node("tab", threads_tab or threads, selected=selected),
         Node("tab", context, selected=None if selected is None else not selected),
     ))
     section = rows if flattened else (Node("group", children=rows),)
@@ -99,6 +99,19 @@ class ClaudeProjectsTests(unittest.TestCase):
             "sessionScope": 1, "sessions": [], "observedAt": 25,
         })
 
+    def test_thread_tab_name_can_include_a_pending_thread_badge(self):
+        rows = (
+            Node("heading", "対応待ち · 1"), thread(None, "thread_test_1"),
+            Node("heading", "アイドル · 7"), thread(None, "thread_test_2"),
+            Node("heading", "解決済み · 12"), thread(None, "thread_test_3"),
+        )
+        open_view = document(*rows, threads_tab="スレッド 1件のスレッドが対応待ちです")
+        self.assertEqual(claude_projects._read_project(open_view, 25), {
+            "sessionScope": 1, "sessions": [], "observedAt": 25,
+        })
+        with self.assertRaises(ValueError):
+            claude_projects._read_project(document(*rows, threads_tab="スレッド管理"), 25)
+
     def test_rejects_conversation_wrong_host_or_wrong_tab(self):
         fixtures = (
             document(value=URL + "?thread=thread_test_1"),
@@ -118,7 +131,7 @@ class ClaudeProjectsTests(unittest.TestCase):
                 panel = open_view.overview_panels()[0]
                 toolbar, _, group = panel.children()
                 threads, context = toolbar.children()
-                panel.tabs = lambda names: toolbar.tabs(names)
+                panel.tabs = toolbar.tabs
                 original = group.descendants
 
                 def change_after_reading():
