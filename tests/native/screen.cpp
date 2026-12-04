@@ -50,12 +50,22 @@ static void checkModeScroll(const Font& font,time_t utc) {
         clock.command(Action::Busy,17100);
         assert(!clock.autoBrowse(17100));
         clock.command(Action::Busy,17200);
-        assert(clock.autoBrowse(32200) && clock.nav.page[service]==7 && clock.selection==0);
-        assert(clock.autoBrowse(47200) && clock.nav.page[service]==0);
-        clock.command(Action::Knob,47250);
-        clock.command(Action::Center,47300);
-        assert(!clock.modeScroll && screen(clock,47300,utc).main=="自動 OFF");
-        assert(rgb(paint(screen(clock,48500,utc),font,font,font,0),11,13)==0);
+        assert(clock.autoBrowse(32200) && clock.nav.category==service && clock.nav.page[service]==0 && clock.selection==0);
+
+        clock.battery=82;
+        clock.ip="192.0.2.10";
+        clock.command(Action::Knob,32300);
+        clock.command(Action::Previous,32400);
+        assert(screen(clock,32400,utc).main=="電池・IP");
+        clock.command(Action::HoldKnob,32500);
+        assert(screen(clock,32500,utc).main=="82%");
+        clock.command(Action::Next,32600);
+        assert(screen(clock,32600,utc).main=="192.0.2.10");
+        assert(clock.autoBrowse(47600) && clock.nav.category==service && clock.nav.page[service]==0 && clock.selection==0);
+        clock.command(Action::Knob,47650);
+        clock.command(Action::Center,47700);
+        assert(!clock.modeScroll && screen(clock,47700,utc).main=="自動 OFF");
+        assert(rgb(paint(screen(clock,48900,utc),font,font,font,0),11,13)==0);
     }
 
     Clock longSchedule;
@@ -108,8 +118,7 @@ static void checkModeScrollAcross(time_t utc) {
     clock.feed.generated=utc;
     clock.feed.pages[0][6]={{utc,"残 82%",false}};
     assert(screen(clock,0,utc).main=="残 82%");
-    assert(clock.autoBrowse(15000) && clock.nav.category==0 && clock.nav.page[0]==7);
-    assert(clock.autoBrowse(30000) && clock.nav.category==1 && clock.nav.page[1]==0);
+    assert(clock.autoBrowse(15000) && clock.nav.category==1 && clock.nav.page[1]==0);
 
     clock.nav.enabledModes=5;
     clock.nav.busy=true;
@@ -121,13 +130,16 @@ static void checkModeScrollAcross(time_t utc) {
     assert(clock.nav.busy && clock.alarmActive && clock.popupActive && !clock.autoBrowse(46000));
     clock.nav.busy=clock.alarmActive=clock.popupActive=false;
 
-    clock.nav.page[2]=7;
-    assert(clock.autoBrowse(46000) && clock.nav.category==0 && clock.nav.page[0]==0);
-    clock.nav.page[0]=7;
-    assert(clock.autoBrowse(61000) && clock.nav.category==2 && clock.nav.page[2]==0);
+    clock.command(Action::Knob,31010);
+    clock.command(Action::Previous,31020);
+    clock.command(Action::HoldKnob,31030);
+    assert(screen(clock,31030,utc).servicePage==7);
+    assert(clock.autoBrowse(46030) && clock.nav.category==0 && clock.nav.page[0]==0);
+    clock.nav.page[0]=6;
+    assert(clock.autoBrowse(61030) && clock.nav.category==2 && clock.nav.page[2]==0);
     clock.nav.enabledModes=1;
     clock.leaveDisabledMode(62000);
-    clock.nav.page[0]=7;
+    clock.nav.page[0]=6;
     assert(clock.autoBrowse(77000) && clock.nav.category==0 && clock.nav.page[0]==0);
 
     clock.nav.enabledModes=0;

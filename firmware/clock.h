@@ -166,7 +166,8 @@ struct Clock {
     }
     bool autoBrowse(Millis now) {
         if (scrollsModes(now)) {
-            const bool wraps=nav.page[nav.category]==Navigation::pageCount-1;
+            // Battery and IP are still available through the manual menu.
+            const bool wraps=nav.page[nav.category]>=Navigation::pageCount-2;
             if (wraps && modeScrollAcross) nav.category=nav.nextEnabledDeveloper();
             int& page=nav.page[nav.category];
             page=wraps?0:page+1;

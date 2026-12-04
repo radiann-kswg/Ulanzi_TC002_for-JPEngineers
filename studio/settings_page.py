@@ -107,7 +107,9 @@ class SettingsPage(ttk.Frame):
         for row, (code, name) in enumerate(self.DEVELOPER_MODES, start=3):
             mode_row(row, name, (("有効にする", lambda key=code: self.change_developer_modes(key, True)),
                                  ("無効にする", lambda key=code: self.change_developer_modes(key, False))))
-        self.hint(development, 6, "保存済みの時計を操作します。無効にしたモードは、カテゴリ選択と自動送りから外れます。")
+        self.hint(development, 6,
+                  "保存済みの時計を操作します。無効にしたモードは、カテゴリ選択と自動送りから外れます。"
+                  "各モードの自動送りは「利用残量」まで。「電池・IP」は時計で手動選択できます。")
 
         controls = self.card("PC ブリッジ")
         controls.grid(row=5, column=0, columnspan=2, sticky="ew")
