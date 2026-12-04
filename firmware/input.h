@@ -48,6 +48,7 @@ public:
 enum class Level { Category, Menu, Screen };
 struct Navigation {
     static constexpr int pageCount = 8;
+    static constexpr int japaneseClockPage = pageCount;
     Level level = Level::Screen;
     int category = 3;
     std::array<int,4> page{{0,0,0,1}};
@@ -63,7 +64,16 @@ struct Navigation {
         }
         return 3;
     }
-    bool navigate(Action a) {
+    int menuPageCount(bool showJapaneseClock) const {
+        return pageCount+(category==3 && showJapaneseClock);
+    }
+    int menuPageIndex(bool showJapaneseClock) const {
+        const int current=page[category];
+        if (category!=3 || !showJapaneseClock) return current;
+        if (current==japaneseClockPage) return 3;
+        return current+(current>=3);
+    }
+    bool navigate(Action a,bool showJapaneseClock=false) {
         if (a == Action::Busy) { busy = !busy; return true; }
         if (busy) return false;
         if (a == Action::Knob) {
@@ -78,8 +88,13 @@ struct Navigation {
                     category=(category+4+step)%4;
                 } while (!categoryEnabled(category));
             } else {
-                int& index=page[category];
-                index=(index+pageCount+step)%pageCount;
+                const int count=menuPageCount(showJapaneseClock);
+                const int index=(menuPageIndex(showJapaneseClock)+count+step)%count;
+                page[category]=index;
+                if (category==3 && showJapaneseClock) {
+                    if (index==3) page[category]=japaneseClockPage;
+                    else if (index>3) page[category]=index-1;
+                }
             }
             return true;
         }

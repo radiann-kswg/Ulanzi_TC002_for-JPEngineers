@@ -70,7 +70,7 @@ std::string preferences() {
      <<app.feed.hasLocation<<' '<<std::setprecision(10)<<app.feed.latitude<<' '<<app.feed.longitude<<' '
      <<static_cast<int>(app.weekdayColoring)<<' '<<app.modeScroll<<' '
      <<app.modeScrollAcross<<' '<<app.nav.enabledModes<<' '
-     <<app.clockScroll<<' '<<app.clockScrollTargets;
+     <<app.clockScroll<<' '<<app.clockScrollTargets<<' '<<app.feed.display.flags();
     return s.str();
 }
 void loadPreferences() {
@@ -96,6 +96,8 @@ void loadPreferences() {
         if (in>>clockScroll) app.clockScroll=clockScroll==1;
         if (in>>clockTargets && clockTargets>=0 && unsigned(clockTargets)<=allClockScrollTargets)
             app.clockScrollTargets=clockTargets;
+        int display;
+        if (in>>display) app.feed.display.readFlags(display);
     }
     savedValues=preferences();
 }
@@ -186,6 +188,7 @@ void pollHardware(Millis now) {
     struct stat st{};
     if (stat(path,&st)==0 && st.st_size>0 && st.st_size<=262144 && feedInode!=st.st_ino) {
         std::ifstream in(path);
+        const auto display=app.feed.display;
         if (readFeed(in,app.feed)) {
             feedInode=st.st_ino;
             // /tmp is cleared on reboot. The incoming snapshot provides UTC when NTP is unavailable.
@@ -194,6 +197,7 @@ void pollHardware(Millis now) {
                 clock_settime(CLOCK_REALTIME, &utc);
             }
             app.weekdayColoring=app.feed.weekday;
+            if (app.feed.display.flags()!=display.flags()) app.displayOptionsChanged(now,display);
             saveIfChanged();
         }
     }
@@ -272,13 +276,15 @@ void update() {
     static int nextStep=0,advanceAfter=0;
     bool same=!previous.empty() && entered==app.entered && view.main==last.main && view.sub==last.sub &&
         view.service==last.service && view.servicePage==last.servicePage && view.menu==last.menu &&
+        view.menuCount==last.menuCount && view.japaneseClock==last.japaneseClock &&
         view.popup==last.popup && view.modeScroll==last.modeScroll &&
         view.stampLine==last.stampLine && view.gauge==last.gauge && view.weekday==last.weekday &&
         view.weekdayStyle==last.weekdayStyle &&
-        view.calendarHoliday==last.calendarHoliday &&
+        view.calendarHoliday==last.calendarHoliday && view.calendarDayOffset==last.calendarDayOffset &&
         view.color==last.color && view.compact==last.compact && view.icon==last.icon &&
         view.ready==last.ready && view.paused==last.paused && view.weatherKind==last.weatherKind &&
-        view.automatic==last.automatic && view.calendarPanel==last.calendarPanel && view.moonTenths==last.moonTenths;
+        view.automatic==last.automatic && view.calendarPanel==last.calendarPanel &&
+        view.moonPhaseDegrees==last.moonPhaseDegrees;
     if (same && now<redrawAt) { sound(cue); return; }
     // Present every movement step even if a hardware call delayed this UI tick.
     animationTime=same?animationTime+nextStep:0;

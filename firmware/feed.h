@@ -19,6 +19,25 @@ inline bool weekdayColoring(const std::string& value,WeekdayColoring& result) {
     }
     return false;
 }
+struct DisplayOptions {
+    bool showLocation=true,showPressure=true,showWind=true;
+    bool showSolarClock=false,showSolarTerm=false;
+    unsigned weatherFlags() const {
+        return showLocation | (showPressure<<1) | (showWind<<2);
+    }
+    unsigned flags() const {
+        return weatherFlags() | (showSolarClock<<3) | (showSolarTerm<<4);
+    }
+    bool readFlags(int64_t value) {
+        if (value<0 || value>31) return false;
+        showLocation=value&1;
+        showPressure=value&2;
+        showWind=value&4;
+        showSolarClock=value&8;
+        showSolarTerm=value&16;
+        return true;
+    }
+};
 struct Feed {
     int64_t generated = 0;
     bool hasLocation = false;
@@ -29,6 +48,7 @@ struct Feed {
     std::vector<std::string> weatherKinds;
     std::vector<Holiday> holidays;
     WeekdayColoring weekday=WeekdayColoring::AllHolidays;
+    DisplayOptions display;
 };
 inline bool integer(const std::string& s,int64_t& value) {
     char* end=nullptr; errno=0;
@@ -42,6 +62,9 @@ inline bool coordinate(const std::string& s,double bound,double& value) {
 // The bridge replaces a complete bounded TSV file atomically over Wi-Fi ADB.
 inline bool readFeed(std::istream& file,Feed& result) {
     Feed next;
+    next.display=result.display;
+    static const char displayPrefix[]="display/1=";
+    constexpr size_t prefixLength=sizeof(displayPrefix)-1;
     std::string line;
     if (!std::getline(file,line) || line!="TC002/1") return false;
     size_t bytes=0;
@@ -65,6 +88,11 @@ inline bool readFeed(std::istream& file,Feed& result) {
                  !f[3].empty() && f[3].size()<=12 && !f[4].empty() && f[4].size()<=512 &&
                  next.holidays.size()<2048)
             next.holidays.push_back({int(stamp),int(offset),f[3],f[4]});
+        else if (f.size()==5 && f[0]=="row" && f[1]=="3" && f[2]=="7" && f[3]=="0" &&
+                 f[4].compare(0,prefixLength,displayPrefix)==0) {
+            // Old firmware accepts this as a row on the hardware-driven battery/IP page.
+            if (!integer(f[4].substr(prefixLength),stamp) || !next.display.readFlags(stamp)) return false;
+        }
         else if ((f[0]=="row" || f[0]=="old") && (f.size()==5 || f.size()==6) && integer(f[1],c) && c>=0 && c<4
                  && integer(f[2],p) && p>=0 && p<8 && integer(f[3],stamp) && stamp>=0) {
             if (next.pages[c][p].size()>=100) return false;

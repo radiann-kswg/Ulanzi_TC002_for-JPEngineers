@@ -12,9 +12,9 @@ struct Layout {
     bool compact=false;
     Icon icon=Icon::None;
     bool paused=false, ready=false, automatic=false;
-    int calendarPanel=-1, moonTenths=0;
-    bool calendarHoliday=false;
-    int service=-1, servicePage=-1;
+    int calendarPanel=-1, calendarDayOffset=0, moonPhaseDegrees=0;
+    bool calendarHoliday=false, japaneseClock=false;
+    int service=-1, servicePage=-1, menuCount=8;
     bool menu=false, popup=false, modeScroll=false;
 };
 

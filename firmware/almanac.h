@@ -20,6 +20,7 @@ inline void weatherMark(Frame& frame,const std::string& kind,uint32_t color) {
         {"low",{12,82,82,250,90,45,45,30}},
         {"humidity",{16,16,40,68,130,146,130,68,56}},
         {"pressure",{56,68,130,146,138,130,124}},
+        {"wind",{96,144,128,255,0,255,128,144,96}},
         {"air",{0,96,128,254,0,126,128,96}}
     };
     for (const auto& mark:marks) if (kind==mark.kind) {
@@ -28,8 +29,8 @@ inline void weatherMark(Frame& frame,const std::string& kind,uint32_t color) {
     }
 }
 
-inline void moonDisk(Frame& frame,double age) {
-    const double angle=2*3.141592653589793*age/29.530588853;
+inline void moonDisk(Frame& frame,int phaseDegrees) {
+    const double angle=phaseDegrees*degreesToRadians;
     const double side=sin(angle),front=-cos(angle);
     for (int y=-3;y<=3;++y) for (int x=-3;x<=3;++x) {
         double z2=12.25-x*x-y*y;
@@ -39,10 +40,33 @@ inline void moonDisk(Frame& frame,double age) {
     }
 }
 
-inline void horizon(Frame& frame,bool rise) {
+inline void horizon(Frame& frame,bool rise,int daysAhead,const Font& nega,const Font& denki) {
     // Arrow above the horizon points up at sunrise and down at sunset.
     static const uint16_t up[12]={16,56,84,16,0,56,68,511};
     static const uint16_t down[12]={16,16,84,56,16,56,68,511};
-    frame.mask(rise?up:down,9,1,0,rise?0xF7B556:0xE18D77);
+    const uint32_t ink=rise?0xF7B556:0xE18D77;
+    frame.mask(rise?up:down,9,1,0,ink);
+    if (daysAhead==1) {
+        // Seven-pixel forms leave the lower row free for the time.
+        static const uint16_t bright[12]={240,151,245,151,245,151,200};
+        static const uint16_t day[12]={31,17,17,31,17,17,31};
+        frame.mask(bright,8,12,0,ink);
+        frame.mask(day,5,21,0,ink);
+    } else if (daysAhead>1) {
+        TextRun("+"+std::to_string(daysAhead)+"d",nega,denki).draw(frame,0,ink,0,12);
+    }
+}
+
+inline void japaneseClockPanel(Frame& frame,const std::string& time,const std::string& term,
+                               const Font& denki,const Font& maru,uint32_t timeColor,uint32_t termColor) {
+    if (term.empty()) {
+        weatherMark(frame,"sun",timeColor);
+        TextRun(time,denki,maru).draw(frame,2,timeColor,0,12);
+    } else if (time.empty()) {
+        line(frame,term,denki,maru,2,termColor);
+    } else {
+        line(frame,time,denki,maru,2,timeColor);
+        TextRun(term,denki,maru).draw(frame,2,termColor,0,29,true);
+    }
 }
 }

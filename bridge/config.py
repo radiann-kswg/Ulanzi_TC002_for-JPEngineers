@@ -13,6 +13,10 @@ CONFIG = Path(__file__).with_name("local.json")
 STUDIO_PATHS = CONFIG.parents[1] / "build/studio-paths.json"
 WEEKDAY_COLORINGS = weekday_colors.VALUES
 DEFAULT_WEEKDAY_COLORING = weekday_colors.DEFAULT
+DISPLAY_DEFAULTS = {
+    "weather": {"showLocation": True, "showPressure": True, "showWind": True},
+    "japaneseClock": {"showSolarClock": False, "showSolarTerm": False},
+}
 
 
 def claude_projects_enabled(document):
@@ -20,6 +24,21 @@ def claude_projects_enabled(document):
     if type(value) is not bool:
         raise ValueError("claudeProjects には true または false を指定してください。")
     return value
+
+
+def display_options(document):
+    options = {}
+    for group, defaults in DISPLAY_DEFAULTS.items():
+        values = document.get(group, {})
+        if not isinstance(values, dict):
+            raise ValueError(f"{group} には JSON オブジェクトを指定してください。")
+        options[group] = {}
+        for name, default in defaults.items():
+            value = values.get(name, default)
+            if type(value) is not bool:
+                raise ValueError(f"{group}.{name} には true または false を指定してください。")
+            options[group][name] = value
+    return options
 
 
 def adb_command(document, selected_ide=None, *, paths=STUDIO_PATHS):
@@ -59,6 +78,7 @@ def settings(path):
     document.setdefault("weekdayColoring", DEFAULT_WEEKDAY_COLORING)
     weekday_colors.validate(document["weekdayColoring"])
     document["claudeProjects"] = claude_projects_enabled(document)
+    document.update(display_options(document))
     return document
 
 

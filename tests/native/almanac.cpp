@@ -2,6 +2,12 @@
 #include <cassert>
 using namespace tc;
 
+void selectDisplay(Clock& clock,unsigned flags,Millis now) {
+    const auto previous=clock.feed.display;
+    assert(clock.feed.display.readFlags(flags));
+    clock.displayOptionsChanged(now,previous);
+}
+
 void weatherScroll(time_t utc) {
     Clock clock;
     clock.clockScroll=true;
@@ -52,9 +58,68 @@ void weatherScroll(time_t utc) {
     assert(missing.rotateClockPage(15000) && missing.nav.page[3]==0);
 }
 
+void weatherVisibility(time_t utc) {
+    Clock clock;
+    clock.feed.generated=utc;
+    clock.feed.pages[3][3]={{utc,"東京",false},{utc,"晴れ",false},{utc,"1015 hPa",false},
+                            {utc,"20 C",false},{utc,"3 m/s",false}};
+    clock.feed.weatherKinds={"place","sun","pressure","temp","wind"};
+    clock.nav.page[3]=3;
+    assert(clock.itemCount()==5 && screen(clock,0,utc).weatherKind=="place");
+    clock.feed.display.showPressure=false;
+    assert(clock.itemCount()==4);
+    clock.selection=2;
+    assert(screen(clock,10,utc).weatherKind=="temp");
+    selectDisplay(clock,0,20);
+    assert(clock.itemCount()==2 && screen(clock,20,utc).weatherKind=="sun");
+    clock.command(Action::Minus,30);
+    assert(screen(clock,30,utc).weatherKind=="temp");
+    selectDisplay(clock,8,35);
+    assert(screen(clock,35,utc).weatherKind=="temp" && clock.entered==30);
+    assert(clock.autoBrowse(4000) && screen(clock,4000,utc).weatherKind=="sun");
+    clock.clockScroll=true;
+    clock.clockScrollTargets=(1u<<3)|1u;
+    assert(!clock.rotateClockPage(4000));
+    assert(!clock.rotateClockPage(19000,true));
+    assert(clock.autoBrowse(19000) && clock.rotateClockPage(23000,true) && clock.nav.page[3]==0);
+}
+
+void japaneseClockViews(time_t utc) {
+    Clock clock;
+    clock.nav.page[3]=2;
+    clock.command(Action::Knob,10);
+    clock.command(Action::Next,20);
+    assert(screen(clock,20,utc).main=="天気");
+    clock.command(Action::Previous,30);
+    selectDisplay(clock,15,40);
+    clock.command(Action::Next,50);
+    auto menu=screen(clock,50,utc);
+    assert(menu.main=="和時計" && menu.servicePage==3 && menu.menuCount==9);
+    clock.command(Action::Next,60);
+    assert(screen(clock,60,utc).main=="天気");
+    clock.command(Action::Previous,70);
+    clock.command(Action::HoldKnob,80);
+    auto time=screen(clock,80,utc);
+    assert(time.japaneseClock && time.main=="--:--" && time.sub.empty());
+    assert(screen(clock,80,0).main=="時刻待ち");
+    clock.feed.hasLocation=true;
+    clock.feed.latitude=35.68;
+    clock.feed.longitude=139.76;
+    selectDisplay(clock,31,90);
+    auto combined=screen(clock,90,utc);
+    assert(combined.japaneseClock && combined.main!="--:--" && combined.sub=="冬至");
+    selectDisplay(clock,23,100);
+    auto term=screen(clock,100,utc);
+    assert(term.japaneseClock && term.main.empty() && term.sub=="冬至");
+    selectDisplay(clock,7,110);
+    assert(clock.nav.page[3]==1 && !screen(clock,110,utc).japaneseClock);
+}
+
 int main() {
     const time_t utc=1704034800;
     weatherScroll(utc);
+    weatherVisibility(utc);
+    japaneseClockViews(utc);
     Clock clock;
     clock.nav.page[3]=2;
     clock.feed.hasLocation=true;
@@ -63,10 +128,13 @@ int main() {
     assert(date.calendarPanel==0 && date.main=="1/1");
     assert(clock.autoBrowse(4500));
     auto sunrise=screen(clock,4500,utc);
-    assert(sunrise.calendarPanel==1 && sunrise.main!="--:--" && sunrise.sub==date.sub);
+    assert(sunrise.calendarPanel==1 && sunrise.main!="--:--" && sunrise.sub==date.sub && sunrise.calendarDayOffset==0);
+    auto nextSunrise=screen(clock,4500,utc+12*3600);
+    assert(nextSunrise.calendarDayOffset==1 && nextSunrise.main!="--:--");
     assert(clock.autoBrowse(9000));
     auto sunset=screen(clock,9000,utc);
-    assert(sunset.calendarPanel==2 && sunset.main>sunrise.main);
+    assert(sunset.calendarPanel==2 && sunset.main>sunrise.main && sunset.calendarDayOffset==0);
+    assert(screen(clock,9000,utc+23*3600).calendarDayOffset==1);
     assert(clock.autoBrowse(13500) && clock.selection==0);
     clock.feed.holidays={{20240101,540,"日本","元日"},{20231231,-300,"US","New Year's Eve"}};
     clock.checkedAt=utc;
@@ -85,9 +153,13 @@ int main() {
     clock.feed.holidays.clear();
     clock.selection=0;
     Frame waxing,waning;
-    moonDisk(waxing,7.38); moonDisk(waning,22.15);
+    moonDisk(waxing,90); moonDisk(waning,270);
     assert(waxing.pixels[(3*52+44)*3]>waxing.pixels[(3*52+40)*3]);
     assert(waning.pixels[(3*52+44)*3]<waning.pixels[(3*52+40)*3]);
+    const auto newMoon=screen(clock,13600,1796777520+6*3600);
+    const auto fullMoon=screen(clock,13600,1798075680);
+    assert(newMoon.moonPhaseDegrees<5 && std::stod(newMoon.sub)<0.4);
+    assert(fullMoon.moonPhaseDegrees>=179 && fullMoon.moonPhaseDegrees<=181);
 
     clock.feed.generated=utc;
     clock.nav.page[3]=3;

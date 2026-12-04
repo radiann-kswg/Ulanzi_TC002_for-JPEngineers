@@ -159,6 +159,32 @@ class StudioWindowTests(unittest.TestCase):
         settings.save_button.invoke()
         self.assertIs(json.loads(self.path.read_text(encoding="utf-8"))["claudeProjects"], False)
 
+    def test_weather_and_japanese_clock_checkboxes_save_independently(self):
+        settings = self.app.settings
+        checkboxes = {w.cget("text"): w for w in descendants(settings) if isinstance(w, ttk.Checkbutton)}
+        for label in ("地域名", "気圧", "風速", "日時計", "二十四節気"):
+            box = checkboxes[label]
+            self.assertEqual(box.instate(["selected"]), label in ("地域名", "気圧", "風速"))
+            box.invoke()
+        self.assertTrue(settings.dirty)
+        self.assertFalse(self.path.exists())
+        self.key(checkboxes["日時計"], "<Control-s>")
+        self.assertFalse(settings.dirty)
+        document = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(document["weather"], {"showLocation": False, "showPressure": False, "showWind": False})
+        self.assertEqual(document["japaneseClock"], {"showSolarClock": True, "showSolarTerm": True})
+
+        checkboxes["気圧"].invoke()
+        checkboxes["日時計"].invoke()
+        settings.save_button.invoke()
+        settings.load()
+        self.assertTrue(checkboxes["気圧"].instate(["selected"]))
+        self.assertTrue(checkboxes["日時計"].instate(["!selected"]))
+        self.assertTrue(checkboxes["二十四節気"].instate(["selected"]))
+        document = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(document["weather"], {"showLocation": False, "showPressure": True, "showWind": False})
+        self.assertEqual(document["japaneseClock"], {"showSolarClock": False, "showSolarTerm": True})
+
     def test_recovery_cancels_before_starting_a_device_operation(self):
         self.app.show_page("setup")
         page = self.app.pages["setup"]

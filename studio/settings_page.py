@@ -26,7 +26,8 @@ class SettingsPage(ttk.Frame):
         self.path = Path(config_path)
         self.status = status
         self.baseline = None
-        self.variables = {key: tk.StringVar(self) for key in Fields.__dataclass_fields__}
+        self.variables = {key: (tk.BooleanVar if field.type is bool else tk.StringVar)(self)
+                          for key, field in Fields.__dataclass_fields__.items()}
         self.notice = tk.StringVar(self)
         self.saved_device = tk.StringVar(self)
         self.columnconfigure((0, 1), weight=1, uniform="panels")
@@ -50,6 +51,11 @@ class SettingsPage(ttk.Frame):
         self.field(weather, 1, 0, "地点の表示名", "name", span=2)
         self.field(weather, 3, 0, "緯度", "lat", padx=(0, 5))
         self.field(weather, 3, 1, "経度", "lon", padx=(5, 0))
+        ttk.Label(weather, text="天気画面に表示する項目", style="Card.TLabel").grid(
+            row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.checkboxes(weather, 6, (("地域名", "show_weather_location"),
+                                    ("気圧", "show_weather_pressure"),
+                                    ("風速", "show_weather_wind")))
 
         def fit_cards(event):
             stacked = event.width < 2 * max(clock.winfo_reqwidth(), weather.winfo_reqwidth()) + 12
@@ -59,15 +65,22 @@ class SettingsPage(ttk.Frame):
 
         pair.bind("<Configure>", fit_cards)
 
+        japanese_clock = self.card("和時計")
+        japanese_clock.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        japanese_clock.columnconfigure(0, weight=1)
+        self.checkboxes(japanese_clock, 1, (("日時計", "show_solar_clock"), ("二十四節気", "show_solar_term")))
+        self.hint(japanese_clock, 2, "いずれかを選ぶと、時計の表示に「和時計」が加わります。"
+                  "日時計は、取得地点の日の出を午前6時、日の入りを午後6時とします。")
+
         github = self.card("GitHub の監視対象")
-        github.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        github.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         github.columnconfigure((0, 1), weight=1, uniform="github")
         self.field(github, 1, 0, "所有者", "owner", padx=(0, 8))
         self.field(github, 1, 1, "個別のリポジトリ", "repos", padx=(8, 0))
         self.hint(github, 3, "所有者を指定すると、その所有者の全リポジトリを監視します。個別に指定するときは所有者を空欄にし、owner/name をコンマで区切ります。")
 
         appearance = self.card("時計の曜日配色")
-        appearance.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        appearance.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         appearance.columnconfigure(0, weight=1)
         ttk.Label(appearance, text="色を変える曜日", style="Card.TLabel").grid(
             row=1, column=0, sticky="w", pady=(8, 3))
@@ -78,7 +91,7 @@ class SettingsPage(ttk.Frame):
                      values=tuple(self.weekday_codes), width=34).grid(row=2, column=0, sticky="ew")
         self.hint(appearance, 3, "祝日は日本の祝日です。祝日を含む設定では、実際の曜日より日曜の赤系配色を優先します。")
         actions = ttk.Frame(self)
-        actions.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 16))
+        actions.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(10, 16))
         actions.columnconfigure(0, weight=1)
         ttk.Label(actions, textvariable=self.notice).grid(row=0, column=0, sticky="w")
         reload_button = ttk.Button(actions, text="再読み込み", command=self.reload)
@@ -97,7 +110,7 @@ class SettingsPage(ttk.Frame):
                 self.status.register(button)
 
         development = self.card("開発モード")
-        development.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        development.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         development.columnconfigure(1, weight=1)
         mode_row(development, 1, "自動送り", (("オンにする", lambda: self.change_mode_scroll(True)),
                                             ("オフにする", lambda: self.change_mode_scroll(False)),
@@ -112,7 +125,7 @@ class SettingsPage(ttk.Frame):
                   "各モードの自動送りは「利用残量」まで。「電池・IP」は時計で手動選択できます。")
 
         clock_rotation = self.card("時計カテゴリの自動送り")
-        clock_rotation.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        clock_rotation.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         clock_rotation.columnconfigure(1, weight=1)
         mode_row(clock_rotation, 1, "自動送り", (("オンにする", lambda: self.change_clock_scroll("auto", True)),
                                                ("オフにする", lambda: self.change_clock_scroll("auto", False)),
@@ -123,7 +136,7 @@ class SettingsPage(ttk.Frame):
         self.hint(clock_rotation, len(self.CLOCK_MODES) + 2, "巡回対象から外した画面は、時計で手動選択できます。")
 
         controls = self.card("PC ブリッジ")
-        controls.grid(row=6, column=0, columnspan=2, sticky="ew")
+        controls.grid(row=7, column=0, columnspan=2, sticky="ew")
         controls.columnconfigure(0, weight=1)
         self.hint(controls, 1, "PC が取得した天気や開発情報を時計に送ります。")
         ttk.Checkbutton(controls, text="Claude Projects の作業中を取得", style="Card.TCheckbutton",
@@ -155,6 +168,13 @@ class SettingsPage(ttk.Frame):
         entry = ttk.Entry(parent, textvariable=self.variables[key], width=12)
         entry.grid(row=row + 1, column=column, columnspan=span, sticky="ew", padx=padx)
         return entry
+
+    def checkboxes(self, parent, row, options):
+        group = ttk.Frame(parent, style="Card.TFrame")
+        group.grid(row=row, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        for index, (label, key) in enumerate(options):
+            ttk.Checkbutton(group, text=label, style="Card.TCheckbutton", variable=self.variables[key]).grid(
+                row=0, column=index, sticky="w", padx=(12 if index else 0, 0))
 
     def hint(self, parent, row, text):
         label = ttk.Label(parent, text=text, style="CardMuted.TLabel", justify="left", wraplength=400)

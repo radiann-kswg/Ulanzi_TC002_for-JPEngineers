@@ -14,7 +14,7 @@ import uuid
 from contextlib import contextmanager
 
 from . import claude_desktop, claude_projects, desktop, github, holiday_calendar, manual, schedules, store, weather
-from .config import CONFIG, adb_command, settings, update
+from .config import CONFIG, adb_command, display_options, settings, update
 from .usage import claude_statusline
 
 def change_place(path,args):
@@ -109,7 +109,8 @@ def serve(db,conf,device,once,out,reload_config=lambda:False):
     pushed=0
     states={}
     def push(now):
-        wire=store.snapshot(db,conf["place"],now,conf["weekdayColoring"])
+        wire=store.snapshot(db,conf["place"],now,conf["weekdayColoring"],
+                            display=display_options(conf))
         if out: Path(out).write_bytes(wire)
         if device: publish(adb_command(conf),device,wire)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:

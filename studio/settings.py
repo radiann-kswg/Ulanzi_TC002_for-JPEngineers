@@ -17,6 +17,11 @@ class Fields:
     adb: str
     weekday_coloring: str
     claudeProjects: str = "0"
+    show_weather_location: bool = True
+    show_weather_pressure: bool = True
+    show_weather_wind: bool = True
+    show_solar_clock: bool = False
+    show_solar_term: bool = False
 
     @classmethod
     def from_document(cls, document):
@@ -36,9 +41,17 @@ class Fields:
         coloring = document.get("weekdayColoring", config.DEFAULT_WEEKDAY_COLORING)
         if coloring not in config.WEEKDAY_COLORINGS:
             raise ValueError("曜日配色の設定を確認してください。")
+        display = config.display_options(document)
+        weather_display = display["weather"]
+        japanese_clock = display["japaneseClock"]
         return cls(optional("device"), str(place["name"]), str(place["lat"]), str(place["lon"]),
                    optional("owner"), ", ".join(repos), optional("adb"), coloring,
-                   "1" if config.claude_projects_enabled(document) else "0")
+                   "1" if config.claude_projects_enabled(document) else "0",
+                   show_weather_location=weather_display["showLocation"],
+                   show_weather_pressure=weather_display["showPressure"],
+                   show_weather_wind=weather_display["showWind"],
+                   show_solar_clock=japanese_clock["showSolarClock"],
+                   show_solar_term=japanese_clock["showSolarTerm"])
 
     def apply(self, document):
         updated = document.copy()
@@ -77,6 +90,18 @@ class Fields:
         if self.claudeProjects not in ("0", "1"):
             raise ValueError("Claude Projects の設定を確認してください。")
         updated["claudeProjects"] = self.claudeProjects == "1"
+        updated["weather"] = {
+            **document.get("weather", {}),
+            "showLocation": self.show_weather_location,
+            "showPressure": self.show_weather_pressure,
+            "showWind": self.show_weather_wind,
+        }
+        updated["japaneseClock"] = {
+            **document.get("japaneseClock", {}),
+            "showSolarClock": self.show_solar_clock,
+            "showSolarTerm": self.show_solar_term,
+        }
+        config.display_options(updated)
         return updated
 
 

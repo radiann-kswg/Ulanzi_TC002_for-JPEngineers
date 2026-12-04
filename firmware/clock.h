@@ -18,7 +18,7 @@ inline const char* categoryName(int category) {
 inline const char* pageName(int category,int page) {
     static const char* github[]={"PR一覧","PR残件","Actions","Issue一覧","Issue残件","レビュー","利用残量","電池・IP"};
     static const char* ai[]={"予定通知","次の予定","作業状況","入力待ち","件数","直近完了","利用残量","電池・IP"};
-    static const char* clock[]={"世界時計","時刻","暦","天気","ポモドーロ","タイマー","ストップ","電池・IP"};
+    static const char* clock[]={"世界時計","時刻","暦","天気","ポモドーロ","タイマー","ストップ","電池・IP","和時計"};
     return (category==3?clock:category==0?github:ai)[page];
 }
 struct Clock {
@@ -56,6 +56,60 @@ struct Clock {
     bool wasRest[2]={false,false};
     bool alarmActive=false;
     WeekdayColoring weekdayColoring=WeekdayColoring::AllHolidays;
+    mutable time_t moonMinute=-1;
+    mutable LunarReading moon{};
+
+    LunarReading currentMoon(time_t utc) const {
+        if (moonMinute!=utc/60) {
+            moonMinute=utc/60;
+            moon=lunarReading(moonMinute*60);
+        }
+        return moon;
+    }
+
+    bool showJapaneseClock() const {
+        return feed.display.showSolarClock || feed.display.showSolarTerm;
+    }
+
+    void displayOptionsChanged(Millis now,const DisplayOptions& previous) {
+        if (!showJapaneseClock() && nav.page[3]==Navigation::japaneseClockPage) {
+            nav.page[3]=1;
+        } else if (nav.page[3]!=3 || feed.display.weatherFlags()==previous.weatherFlags()) return;
+        if (nav.category!=3) return;
+        selection=0;
+        entered=now;
+        autoAt=clockScrollAt=-1;
+    }
+
+    const std::string& weatherKind(size_t index) const {
+        static const std::string cloud="cloud";
+        return index<feed.weatherKinds.size() && !feed.weatherKinds[index].empty()
+            ? feed.weatherKinds[index] : cloud;
+    }
+
+    bool weatherRowVisible(size_t index) const {
+        const auto& kind=weatherKind(index);
+        if (kind=="place") return feed.display.showLocation;
+        if (kind=="pressure") return feed.display.showPressure;
+        if (kind=="wind") return feed.display.showWind;
+        return true;
+    }
+
+    size_t weatherRowCount() const {
+        const size_t total=feed.pages[3][3].size();
+        size_t visible=0;
+        for (size_t i=0;i<total;++i) if (weatherRowVisible(i)) ++visible;
+        return visible;
+    }
+
+    size_t weatherRowIndex(size_t visibleIndex) const {
+        for (size_t i=0;i<feed.pages[3][3].size();++i) {
+            if (!weatherRowVisible(i)) continue;
+            if (!visibleIndex) return i;
+            --visibleIndex;
+        }
+        return feed.pages[3][3].size();
+    }
 
     static int dateKey(const std::tm& date) {
         return (date.tm_year+1900)*10000+(date.tm_mon+1)*100+date.tm_mday;
@@ -108,7 +162,7 @@ struct Clock {
             notice="音量 "+std::to_string(volume); noticeUntil=now+900;
             return Sound::Button;
         }
-        if (nav.navigate(a)) {
+        if (nav.navigate(a,showJapaneseClock())) {
             entered=now;
             if (a!=Action::Busy) selection=0;
             return a==Action::Previous || a==Action::Next ? Sound::Rotate : Sound::Enter;
@@ -157,6 +211,8 @@ struct Clock {
         if (p==7) return 2;
         if (c<3 && p==6 && feed.pages[c][p].empty()) return 2;
         if (c==3 && p==2) return 3+calendarHolidays(checkedAt).size();
+        if (c==3 && p==3) return std::max<size_t>(1,weatherRowCount());
+        if (c==3 && p==Navigation::japaneseClockPage) return 1;
         if (c==1 || c==2) {
             if (p==0 || p==1) return std::max<size_t>(1,scheduleRows(c,p,checkedAt).size());
         }
@@ -184,7 +240,7 @@ struct Clock {
         if (clockScrollAt<0) clockScrollAt=now+modeScrollInterval;
         if (now<clockScrollAt || (current==2 && !entryFinished)) return false;
         if (current==3) {
-            const auto rows=feed.pages[3][3].size();
+            const auto rows=weatherRowCount();
             if (rows && (!entryFinished || selection%rows!=rows-1)) return false;
         }
         for (int step=1;step<clockScrollPageCount;++step) {

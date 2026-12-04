@@ -34,6 +34,24 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(config.settings(self.path)["weekdayColoring"], "weekend_holiday")
         self.assertEqual(normalized, Fields.from_document(config.read(self.path)))
 
+    def test_display_options_round_trip_preserves_other_display_settings(self):
+        initial = {"weather": {"showWind": False, "futureKey": "weather"},
+                   "japaneseClock": {"futureKey": "clock"}}
+        config.update(self.path, lambda _: initial)
+        baseline = Fields.from_document(initial)
+        self.assertTrue(baseline.show_weather_location)
+        self.assertTrue(baseline.show_weather_pressure)
+        self.assertFalse(baseline.show_weather_wind)
+        self.assertFalse(baseline.show_solar_clock)
+        self.assertFalse(baseline.show_solar_term)
+        fields = replace(baseline, show_weather_location=False, show_solar_term=True)
+        self.assertEqual(save(self.path, baseline, fields), fields)
+        result = config.read(self.path)
+        self.assertEqual(result["weather"], {"showLocation": False, "showPressure": True,
+                                             "showWind": False, "futureKey": "weather"})
+        self.assertEqual(result["japaneseClock"], {"showSolarClock": False, "showSolarTerm": True,
+                                                   "futureKey": "clock"})
+
     def test_other_settings_preserved_and_edit_conflicts_detected(self):
         initial = {"timezone": "UTC", "owner": "demo", "place": {"name": "例", "lat": 0, "lon": 0, "id": 12}}
         config.update(self.path, lambda _: initial)
@@ -68,7 +86,8 @@ class SettingsTests(unittest.TestCase):
         original = self.path.read_bytes()
         for bad in ({"device": "224.0.0.1"}, {"device": "0.0.0.0"}, {"device": "not a host"},
                     {"lat": "nan"}, {"lon": "181"}, {"name": " "}, {"repos": "../foo"},
-                    {"owner": "../foo"}, {"weekday_coloring": "rainbow"}):
+                    {"owner": "../foo"}, {"weekday_coloring": "rainbow"},
+                    {"show_weather_wind": "no"}, {"show_solar_term": 1}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 save(self.path, self.empty, replace(self.empty, **bad))
             self.assertEqual(self.path.read_bytes(), original)

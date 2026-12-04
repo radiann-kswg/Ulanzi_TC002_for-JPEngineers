@@ -27,18 +27,23 @@ def description(code):
 def observe(place):
     result = request("https://api.open-meteo.com/v1/forecast", {
         "latitude":place["lat"],"longitude":place["lon"],
-        "current":"temperature_2m,relative_humidity_2m,weather_code,surface_pressure",
+        "current":"temperature_2m,relative_humidity_2m,weather_code,surface_pressure,wind_speed_10m",
         "daily":"temperature_2m_max,temperature_2m_min","forecast_days":1,
-        "timezone":"Asia/Tokyo"})
+        "timezone":"Asia/Tokyo","wind_speed_unit":"ms"})
     current, daily = result["current"], result["daily"]
-    items = [place["name"], description(current["weather_code"]),
-             f'{current["temperature_2m"]:.1f}°C', f'湿度 {current["relative_humidity_2m"]}%',
-             f'{current["surface_pressure"]:.0f}hPa',
-             f'最高 {daily["temperature_2m_max"][0]:g}°C',f'最低 {daily["temperature_2m_min"][0]:g}°C']
+    sky = description(current["weather_code"])
     symbol={"快晴":"sun","晴れ":"sun","曇り":"cloud","薄曇り":"partly","霧":"fog",
             "霧雨":"rain","雨":"rain","にわか雨":"rain","雪":"snow","雷雨":"storm"}
-    return {"rows":[[3,3,item] for item in items],
-            "weatherKinds":["place",symbol.get(items[1],"cloud"),"temp","humidity","pressure","high","low"]}
+    items = [(place["name"], "place"), (sky, symbol.get(sky, "cloud")),
+             (f'{current["temperature_2m"]:.1f}°C', "temp"),
+             (f'湿度 {current["relative_humidity_2m"]}%', "humidity"),
+             (f'{current["surface_pressure"]:.0f}hPa', "pressure")]
+    wind = current.get("wind_speed_10m")
+    if wind is not None:
+        items.append((f'{wind:.1f} m/s', "wind"))
+    items.extend([(f'最高 {daily["temperature_2m_max"][0]:g}°C', "high"),
+                  (f'最低 {daily["temperature_2m_min"][0]:g}°C', "low")])
+    return {"rows":[[3,3,label] for label, _ in items], "weatherKinds":[kind for _, kind in items]}
 
 def air(place):
     data=request("https://air-quality-api.open-meteo.com/v1/air-quality",{

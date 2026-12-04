@@ -86,11 +86,18 @@ def position(place):
         raise ValueError("invalid location")
     return lat, lon, clean(place["name"], 40)
 
-def snapshot(db, place, now, weekday_coloring="all_holidays"):
+def snapshot(db, place, now, weekday_coloring="all_holidays", *, display=None):
     validate_weekday_coloring(weekday_coloring)
     lat, lon, name = position(place)
     lines = ["TC002/1", f"at\t{now}", f"place\t{lat}\t{lon}\t{name}",
              f"weekday\t{clean(weekday_coloring, 32)}"]
+    if display is not None:
+        weather, japanese = display["weather"], display["japaneseClock"]
+        options = (weather["showLocation"], weather["showPressure"], weather["showWind"],
+                   japanese["showSolarClock"], japanese["showSolarTerm"])
+        flags = sum(enabled << bit for bit, enabled in enumerate(options))
+        # Clock page 7 draws battery/IP from hardware. Older firmware ignores rows for it.
+        lines.append(f"row\t3\t7\t0\tdisplay/1={flags}")
     pages = defaultdict(list)
     weather_kinds=[]
     notices = {uid:(stamp,uid,detail) for uid,stamp,detail in db.execute(

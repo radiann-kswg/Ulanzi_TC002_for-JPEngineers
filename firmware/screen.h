@@ -50,7 +50,8 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
     if (!nav.busy && nav.level!=Level::Screen) {
         v.main=nav.level==Level::Category?categoryName(c):pageName(c,p);
         v.menu=true;
-        v.servicePage=nav.level==Level::Category?-1:p;
+        v.servicePage=nav.level==Level::Category?-1:nav.menuPageIndex(clock.showJapaneseClock());
+        v.menuCount=nav.menuPageCount(clock.showJapaneseClock());
         if (c<3) v.service=c;
         if (nav.level==Level::Menu) v.modeScroll=c<3 ? clock.modeScroll : (p<clockScrollPageCount && clock.clockScroll);
         v.color=blue; return v;
@@ -82,7 +83,7 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
         } else { v.main=clock.ip.empty()?"未接続":clock.ip; }
         return v;
     }
-    if (c==3 && p<=2 && !usableEpoch(utc)) {
+    if (c==3 && (p<=2 || p==Navigation::japaneseClockPage) && !usableEpoch(utc)) {
         v.main="時刻待ち";
         return v;
     }
@@ -101,18 +102,33 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
     if (c==3 && p==2) {
         auto holidays=clock.calendarHolidays(utc);
         v.calendarPanel=int(clock.selection%(3+holidays.size()));
-        v.moonTenths=int(lround(moonAge(utc)*10));
+        const auto moon=clock.currentMoon(utc);
+        const int moonTenths=int(lround(moon.ageDays*10));
+        v.moonPhaseDegrees=int(lround(moon.phaseDegrees))%360;
         char buf[32];
         if (v.calendarPanel>=3) {
             v.main=holidays[v.calendarPanel-3]; v.calendarHoliday=true;
         } else if (!v.calendarPanel) {
             snprintf(buf,sizeof buf,"%d/%d",local.tm_mon+1,local.tm_mday); v.main=buf;
         } else {
-            SunTimes sun=clock.feed.hasLocation?sunTimes(local,clock.feed.latitude,clock.feed.longitude):SunTimes{-1,-1};
-            v.main=hhmm(v.calendarPanel==1?sun.rise:sun.set);
+            v.main="--:--";
+            if (clock.feed.hasLocation) {
+                const auto event=nextSunEvent(utc,clock.feed.latitude,clock.feed.longitude,v.calendarPanel==1);
+                v.main=hhmm(event.minutes);
+                v.calendarDayOffset=event.daysAhead;
+            }
         }
-        snprintf(buf,sizeof buf,"%d.%d",v.moonTenths/10,v.moonTenths%10);
+        snprintf(buf,sizeof buf,"%d.%d",moonTenths/10,moonTenths%10);
         v.sub=buf;
+        return v;
+    }
+    if (c==3 && p==Navigation::japaneseClockPage) {
+        v.japaneseClock=true;
+        if (clock.feed.display.showSolarClock) {
+            const int minutes=clock.feed.hasLocation?solarClockMinutes(utc,clock.feed.latitude,clock.feed.longitude):-1;
+            v.main=hhmm(minutes);
+        }
+        if (clock.feed.display.showSolarTerm) v.sub=solarTermName(utc);
         return v;
     }
     if (c==3 && p==5) {
@@ -130,15 +146,17 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
     bool isSchedule=(c==1 || c==2) && p<2;
     if (isSchedule) scheduled=clock.scheduleRows(c,p,utc);
     const auto& rows=isSchedule?scheduled:clock.feed.pages[c][p];
-    if (rows.empty()) {
+    const bool isWeather=c==3 && p==3;
+    const size_t count=isWeather?clock.weatherRowCount():rows.size();
+    if (!count) {
         v.main=c<3 && p==6?(clock.selection%2?"追加 取得不可":"残 取得不可"):"未取得";
         return v;
     }
-    const Row& row=rows[clock.selection%rows.size()];
-    if (c==3 && p==3) {
-        size_t index=clock.selection%rows.size();
-        v.weatherKind=index<clock.feed.weatherKinds.size()?clock.feed.weatherKinds[index]:"cloud";
-        if (v.weatherKind.empty()) v.weatherKind="cloud";
+    const size_t visibleIndex=clock.selection%count;
+    const size_t index=isWeather?clock.weatherRowIndex(visibleIndex):visibleIndex;
+    const Row& row=rows[index];
+    if (isWeather) {
+        v.weatherKind=clock.weatherKind(index);
         v.automatic=clock.autoAt>=0 && clock.entered==clock.autoAt;
     }
     const bool disconnected=utc-clock.feed.generated>90 || clock.feed.generated>utc+90;
@@ -175,7 +193,7 @@ inline Frame paint(const Layout& view,const Font& denki,const Font& nega,const F
     }
     if (view.menu) {
         line(frame,view.main,denki,maru,2,view.color,elapsed);
-        menuBar(frame,view.servicePage<0?3:view.servicePage,view.servicePage<0?4:8,view.color);
+        menuBar(frame,view.servicePage<0?3:view.servicePage,view.servicePage<0?4:view.menuCount,view.color);
         if (view.modeScroll) for (int x=8;x<11;++x) frame.pixel(x,15,green);
         return frame;
     }
@@ -188,13 +206,15 @@ inline Frame paint(const Layout& view,const Font& denki,const Font& nega,const F
             if (elapsed>=end-1) frame.refreshAfter=std::numeric_limits<int>::max();
             return frame;
         }
-        moonDisk(frame,view.moonTenths/10.);
+        moonDisk(frame,view.moonPhaseDegrees);
         TextRun(view.sub,nega,denki).draw(frame,8,ivory,0,33,true);
         if (view.calendarPanel) {
-            horizon(frame,view.calendarPanel==1);
+            horizon(frame,view.calendarPanel==1,view.calendarDayOffset,nega,denki);
             line(frame,view.main,nega,denki,8,ivory);
         } else line(frame,view.main,denki,maru,2,ivory);
         frame.advanceAfter=4500;
+    } else if (view.japaneseClock) {
+        japaneseClockPanel(frame,view.main,view.sub,denki,maru,amber,ivory);
     } else if (view.icon!=Icon::None) {
         static const uint16_t marks[][12]={
             {}, // None
