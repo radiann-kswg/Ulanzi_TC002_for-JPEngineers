@@ -67,9 +67,11 @@ class SetupTest(unittest.TestCase):
                 setup.configure_mode_scroll("192.0.2.1", "adb", "across", True)
             self.assertEqual([call.args for call in request.call_args_list], [(0, -2, None), (42, 3, 1)])
 
-    def test_clock_scroll_requests_the_four_target_protocol(self):
+    def test_clock_scroll_negotiates_japanese_rotation_and_preserves_weather(self):
         commands = []
         pending = ""
+        capability = ""
+        masks = ()
 
         def adb(args, **kwargs):
             nonlocal pending
@@ -77,7 +79,7 @@ class SetupTest(unittest.TestCase):
             if command.startswith("echo '"):
                 nonce, *fields = command.split("'", 2)[1].split()
                 commands.append(tuple(map(int, fields)))
-                pending = f"{nonce} 42 0 1 {7 if len(commands) == 1 else 15}"
+                pending = f"{nonce} 42 0 1 {masks[len(commands) - 1]}{capability}"
                 stdout = "READY"
             elif command == "cat /tmp/tc002-mode-scroll.response":
                 stdout = pending
@@ -86,9 +88,22 @@ class SetupTest(unittest.TestCase):
             return setup.subprocess.CompletedProcess(args, 0, stdout=stdout)
 
         with patch.object(setup.subprocess, "run", side_effect=adb):
+            masks = (7, 15)
             self.assertEqual(setup.configure_clock_scroll("192.0.2.1", "adb", "weather", True),
                              setup.ClockScrollSettings(True, 15))
-        self.assertEqual(commands, [(0, -3, 4), (42, 11, 1, 4)])
+            self.assertEqual(commands, [(0, -3, 4, 5), (42, 11, 1, 4, 5)])
+
+            commands.clear()
+            masks = (15,)
+            with self.assertRaisesRegex(RuntimeError, "時計側のアプリを更新"):
+                setup.configure_clock_scroll("192.0.2.1", "adb", "japanese", True)
+            self.assertEqual(commands, [(0, -3, 4, 5)])
+
+            commands.clear()
+            capability, masks = " 5", (15, 31)
+            self.assertEqual(setup.configure_clock_scroll("192.0.2.1", "adb", "japanese", True),
+                             setup.ClockScrollSettings(True, 31, japanese_supported=True))
+            self.assertEqual(commands, [(0, -3, 4, 5), (42, 12, 1, 4, 5)])
 
     def test_clock_scroll_options_are_separate_from_developer_modes(self):
         target = ("192.0.2.1", "adb")
@@ -111,9 +126,10 @@ class SetupTest(unittest.TestCase):
                     self.assertEqual([call.args for call in request.call_args_list],
                                      [(0, -3, None), (42, code, int(enabled))])
 
-            request.side_effect = [(42, ["0", "1", "16"])]
-            with self.assertRaisesRegex(RuntimeError, "時計から巡回対象を読み取れません"):
-                setup.configure_clock_scroll(*target)
+            for reply in (["0", "1", "16"], ["0", "1", "19", "4"], ["0", "1", "32", "5"]):
+                with self.subTest(reply=reply), self.assertRaisesRegex(RuntimeError, "時計から巡回対象を読み取れません"):
+                    request.side_effect = [(42, reply)]
+                    setup.configure_clock_scroll(*target)
             request.reset_mock()
             request.side_effect = [(42, ["0", "0", "7"]), (42, ["2", "0", "7"])]
             with self.assertRaisesRegex(RuntimeError, "時計に設定を保存できません"):

@@ -130,6 +130,8 @@ class StudioWindowTests(unittest.TestCase):
             ("自動送り", "オンにする", "auto", True, 7, "世界時計・時刻・カレンダー（暦）"),
             ("カレンダー（暦）", "巡回から外す", "calendar", False, 3, "世界時計・時刻"),
             ("天気", "巡回に含める", "weather", True, 11, "世界時計・時刻・天気"),
+            ("和時計", "巡回に含める", "japanese", True, 27, "世界時計・時刻・和時計・天気"),
+            ("和時計", "巡回から外す", "japanese", False, 11, "世界時計・時刻・天気"),
             ("世界時計", "巡回から外す", "world", False, 10, "時刻・天気"),
             ("天気", "巡回から外す", "weather", False, 2, "時刻"),
         )
@@ -138,7 +140,7 @@ class StudioWindowTests(unittest.TestCase):
              patch("studio.settings_page.configure_clock_scroll") as change:
             for label, action, option, enabled, mask, shown in steps:
                 with self.subTest(label=label, action=action):
-                    change.return_value = ClockScrollSettings(True, mask)
+                    change.return_value = ClockScrollSettings(True, mask, japanese_supported=True)
                     button(label, action).invoke()
                     change.assert_called_with("192.0.2.20", "adb", option, enabled)
                     self.assertEqual(self.app.status.text.get(),

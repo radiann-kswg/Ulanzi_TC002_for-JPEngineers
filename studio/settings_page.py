@@ -12,7 +12,8 @@ from .setup import configure_clock_scroll, configure_mode_scroll, device_target,
 
 class SettingsPage(ttk.Frame):
     DEVELOPER_MODES = (("github", "GitHub"), ("claude", "Claude"), ("codex", "Codex"))
-    CLOCK_MODES = (("world", "世界時計"), ("clock", "時刻"), ("calendar", "カレンダー（暦）"), ("weather", "天気"))
+    CLOCK_MODES = (("world", "世界時計", 1 << 0), ("clock", "時刻", 1 << 1),
+                   ("calendar", "カレンダー（暦）", 1 << 2), ("japanese", "和時計", 1 << 4), ("weather", "天気", 1 << 3))
     WEEKDAY_OPTIONS = (
         ("sunday", "日曜のみ変更"),
         ("sunday_holiday", "日曜・祝日のみ変更"),
@@ -130,10 +131,11 @@ class SettingsPage(ttk.Frame):
         mode_row(clock_rotation, 1, "自動送り", (("オンにする", lambda: self.change_clock_scroll("auto", True)),
                                                ("オフにする", lambda: self.change_clock_scroll("auto", False)),
                                                ("巡回設定を確認", self.change_clock_scroll)))
-        for row, (code, name) in enumerate(self.CLOCK_MODES, start=2):
+        for row, (code, name, _) in enumerate(self.CLOCK_MODES, start=2):
             mode_row(clock_rotation, row, name, (("巡回に含める", lambda key=code: self.change_clock_scroll(key, True)),
                                                  ("巡回から外す", lambda key=code: self.change_clock_scroll(key, False))))
-        self.hint(clock_rotation, len(self.CLOCK_MODES) + 2, "巡回対象から外した画面は、時計で手動選択できます。")
+        self.hint(clock_rotation, len(self.CLOCK_MODES) + 2, "巡回対象から外した画面は、時計で手動選択できます。"
+                  "和時計は「日時計」か「二十四節気」が有効なときに巡回します。")
 
         controls = self.card("PC ブリッジ")
         controls.grid(row=7, column=0, columnspan=2, sticky="ew")
@@ -285,7 +287,7 @@ class SettingsPage(ttk.Frame):
         def change():
             address, adb = device_target(self.path, "")
             saved = configure_clock_scroll(address, adb, option, enabled)
-            active = [name for index, (_, name) in enumerate(self.CLOCK_MODES) if saved.mask & (1 << index)]
+            active = [name for _, name, bit in self.CLOCK_MODES if saved.mask & bit]
             state = "オン" if saved.enabled else "オフ"
             return f"時計カテゴリの自動送りは{state}です。巡回対象は「{'・'.join(active) or 'なし'}」です。"
 

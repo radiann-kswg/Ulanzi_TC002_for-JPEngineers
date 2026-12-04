@@ -9,9 +9,22 @@
 
 namespace tc {
 constexpr Millis modeScrollInterval=15000;
-constexpr int clockScrollPageCount=4;
 constexpr unsigned defaultClockScrollTargets=7;
-constexpr unsigned allClockScrollTargets=(1u<<clockScrollPageCount)-1;
+constexpr unsigned japaneseClockScrollTarget=1u<<4;
+constexpr unsigned allClockScrollTargets=(japaneseClockScrollTarget<<1)-1;
+struct ClockScrollPage { int page; unsigned target; };
+constexpr ClockScrollPage clockScrollPages[]={
+    {0,1u<<0},{1,1u<<1},{2,1u<<2},{Navigation::japaneseClockPage,japaneseClockScrollTarget},{3,1u<<3}
+};
+constexpr int clockScrollPageCount=sizeof clockScrollPages/sizeof clockScrollPages[0];
+inline int clockScrollPageIndex(int page) {
+    for (int i=0;i<clockScrollPageCount;++i) if (clockScrollPages[i].page==page) return i;
+    return -1;
+}
+inline unsigned clockScrollTarget(int page) {
+    const int index=clockScrollPageIndex(page);
+    return index>=0 ? clockScrollPages[index].target : 0;
+}
 inline const char* categoryName(int category) {
     static const char* names[]={"GitHub","Claude","Codex","時計"}; return names[category];
 }
@@ -69,6 +82,10 @@ struct Clock {
 
     bool showJapaneseClock() const {
         return feed.display.showSolarClock || feed.display.showSolarTerm;
+    }
+
+    unsigned effectiveClockScrollTargets() const {
+        return showJapaneseClock() ? clockScrollTargets : clockScrollTargets & ~japaneseClockScrollTarget;
     }
 
     void displayOptionsChanged(Millis now,const DisplayOptions& previous) {
@@ -175,7 +192,7 @@ struct Clock {
             return Sound::Button;
         }
         if (nav.level==Level::Menu && a==Action::Center &&
-            (nav.category<3 || nav.page[3]<clockScrollPageCount)) {
+            (nav.category<3 || clockScrollTarget(nav.page[3]))) {
             bool& scroll=nav.category<3 ? modeScroll : clockScroll;
             scroll=!scroll;
             notice=scroll?"自動 ON":"自動 OFF";
@@ -231,8 +248,10 @@ struct Clock {
     }
     bool rotateClockPage(Millis now,bool entryFinished=false) {
         const int current=nav.page[3];
-        if (!clockScroll || !clockScrollTargets || nav.category!=3 || current>=clockScrollPageCount ||
-            clockScrollTargets==(1u<<current) || nav.level!=Level::Screen || nav.busy || alarmActive ||
+        const int start=clockScrollPageIndex(current);
+        const unsigned targets=effectiveClockScrollTargets();
+        if (!clockScroll || !targets || start<0 || targets==clockScrollPages[start].target ||
+            nav.category!=3 || nav.level!=Level::Screen || nav.busy || alarmActive ||
             popupActive || now<noticeUntil) {
             clockScrollAt=-1;
             return false;
@@ -244,9 +263,9 @@ struct Clock {
             if (rows && (!entryFinished || selection%rows!=rows-1)) return false;
         }
         for (int step=1;step<clockScrollPageCount;++step) {
-            const int next=(current+step)%clockScrollPageCount;
-            if (!(clockScrollTargets & (1u<<next))) continue;
-            nav.page[3]=next;
+            const auto next=clockScrollPages[(start+step)%clockScrollPageCount];
+            if (!(targets & next.target)) continue;
+            nav.page[3]=next.page;
             selection=0;
             entered=now;
             clockScrollAt=now+modeScrollInterval;
@@ -316,8 +335,7 @@ struct Clock {
         Sound cue=Sound::None;
         const int clockPage=nav.page[3];
         const bool onDial=!nav.busy && nav.category==3 && nav.level==Level::Screen &&
-            (clockPage<=1 || (clockScroll && clockPage<clockScrollPageCount &&
-                             (clockScrollTargets & (1u<<clockPage))));
+            (clockPage<=1 || (clockScroll && (effectiveClockScrollTargets() & clockScrollTarget(clockPage))));
         const bool otherJstChime=nav.busy || (nav.category<3 && nav.level==Level::Screen);
         const int offset=onDial && clockPage==0 ? world.offset() :
             (onDial || otherJstChime ? 540 : noChimeOffset);

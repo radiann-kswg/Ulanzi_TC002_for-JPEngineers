@@ -53,7 +53,7 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
         v.servicePage=nav.level==Level::Category?-1:nav.menuPageIndex(clock.showJapaneseClock());
         v.menuCount=nav.menuPageCount(clock.showJapaneseClock());
         if (c<3) v.service=c;
-        if (nav.level==Level::Menu) v.modeScroll=c<3 ? clock.modeScroll : (p<clockScrollPageCount && clock.clockScroll);
+        if (nav.level==Level::Menu) v.modeScroll=c<3 ? clock.modeScroll : (clockScrollTarget(p) && clock.clockScroll);
         v.color=blue; return v;
     }
     if (nav.busy || (c==3 && p==4)) {

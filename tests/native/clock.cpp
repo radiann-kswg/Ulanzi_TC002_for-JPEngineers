@@ -37,6 +37,34 @@ void clockRotationChimes(time_t boundary,Sound expected) {
     assert(clock.advance(32000,boundary+1)==Sound::Tick);
 }
 
+void japaneseClockRotation() {
+    Clock clock;
+    clock.clockScroll=true;
+    clock.clockScrollTargets=allClockScrollTargets;
+    clock.feed.display.showSolarTerm=true;
+    clock.nav.page[3]=0;
+    assert(!clock.rotateClockPage(0));
+    assert(clock.rotateClockPage(15000) && clock.nav.page[3]==1);
+    assert(clock.rotateClockPage(30000) && clock.nav.page[3]==2);
+    assert(!clock.rotateClockPage(44999,true));
+    assert(clock.rotateClockPage(45000,true) && clock.nav.page[3]==Navigation::japaneseClockPage);
+    assert(!clock.rotateClockPage(59999));
+    assert(clock.rotateClockPage(60000) && clock.nav.page[3]==3);
+    assert(clock.rotateClockPage(75000) && clock.nav.page[3]==0);
+
+    clock.clockScrollTargets=japaneseClockScrollTarget;
+    assert(clock.rotateClockPage(90000) && clock.nav.page[3]==Navigation::japaneseClockPage);
+    assert(!clock.rotateClockPage(105000));
+    const auto previous=clock.feed.display;
+    clock.feed.display.showSolarTerm=false;
+    clock.displayOptionsChanged(105001,previous);
+    assert(clock.nav.page[3]==1 && clock.clockScrollTargets==japaneseClockScrollTarget);
+    assert(!clock.rotateClockPage(105001) && !clock.rotateClockPage(120001));
+    clock.feed.display.showSolarClock=true;
+    assert(!clock.rotateClockPage(120002));
+    assert(clock.rotateClockPage(135002) && clock.nav.page[3]==Navigation::japaneseClockPage);
+}
+
 int main() {
     counterTicks(4,false);
     counterTicks(5,false);
@@ -46,6 +74,20 @@ int main() {
     const time_t midnight=1704034800;
     clockRotationChimes(midnight+60,Sound::Minute);
     clockRotationChimes(midnight+3600,Sound::Hour1);
+    japaneseClockRotation();
+    for (unsigned mask : {defaultClockScrollTargets,japaneseClockScrollTarget}) {
+        Clock japanese;
+        japanese.nav.page[3]=Navigation::japaneseClockPage;
+        japanese.feed.display.showSolarClock=true;
+        japanese.clockScroll=true;
+        japanese.clockScrollTargets=mask;
+        japanese.stopwatch.toggle(0);
+        const bool usesClockAudio=mask==japaneseClockScrollTarget;
+        assert(japanese.advance(0,midnight-1)==Sound::None);
+        assert(japanese.advance(1000,midnight)==(usesClockAudio ? Sound::Midnight : Sound::StopwatchTick));
+        assert(japanese.advance(1050,midnight)==Sound::None);
+        assert(japanese.advance(2000,midnight+1)==(usesClockAudio ? Sound::Tick : Sound::StopwatchTick));
+    }
     for (unsigned mask : {0u,3u,4u}) {
         Clock calendar;
         calendar.nav.page[3]=2;

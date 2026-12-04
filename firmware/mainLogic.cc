@@ -65,12 +65,14 @@ void keyEvent(int code,int status) {
 }
 std::string preferences() {
     std::ostringstream s;
+    // Keep the original four-target field valid when rolling back to older firmware.
     s<<app.world.base<<' '<<app.world.summer<<' '<<app.volume<<' '<<app.timer.minutes<<' '
      <<app.pomo.focus<<' '<<app.pomo.rest<<' '<<app.busy.focus<<' '<<app.busy.rest<<' '
      <<app.feed.hasLocation<<' '<<std::setprecision(10)<<app.feed.latitude<<' '<<app.feed.longitude<<' '
      <<static_cast<int>(app.weekdayColoring)<<' '<<app.modeScroll<<' '
      <<app.modeScrollAcross<<' '<<app.nav.enabledModes<<' '
-     <<app.clockScroll<<' '<<app.clockScrollTargets<<' '<<app.feed.display.flags();
+     <<app.clockScroll<<' '<<(app.clockScrollTargets & (japaneseClockScrollTarget-1))<<' '
+     <<app.feed.display.flags()<<' '<<bool(app.clockScrollTargets & japaneseClockScrollTarget);
     return s.str();
 }
 void loadPreferences() {
@@ -94,10 +96,12 @@ void loadPreferences() {
         if (in>>modes && modes>=0 && modes<=7) app.nav.enabledModes=modes;
         int clockScroll,clockTargets;
         if (in>>clockScroll) app.clockScroll=clockScroll==1;
-        if (in>>clockTargets && clockTargets>=0 && unsigned(clockTargets)<=allClockScrollTargets)
+        if (in>>clockTargets && clockTargets>=0 && unsigned(clockTargets)<japaneseClockScrollTarget)
             app.clockScrollTargets=clockTargets;
         int display;
         if (in>>display) app.feed.display.readFlags(display);
+        int japaneseTarget;
+        if (in>>japaneseTarget && japaneseTarget==1) app.clockScrollTargets|=japaneseClockScrollTarget;
     }
     savedValues=preferences();
 }
@@ -122,14 +126,16 @@ void pollModeScrollRequest(Millis now) {
         id.find_first_not_of("0123456789abcdef")!=std::string::npos) return;
     // Legacy clients read/write the master switch. New clients can address one preference at a time.
     const bool legacy=operation>=-1 && operation<=1;
-    const bool clockRequest=operation==-3 || (operation>=7 && operation<=11);
+    const bool clockRequest=operation==-3 || (operation>=7 && operation<=12);
     const bool query=operation>=-3 && operation<=-1;
     if (query ? pid!=0 : pid!=getpid()) return;
     int value=0;
-    if (!legacy && !query && (operation<3 || operation>11 || !(in>>value) || (value!=0 && value!=1))) return;
-    // Old Studio accepts only the three original clock target bits in replies.
-    std::string clockCapability;
-    const bool weatherResponse=operation==11 || (clockRequest && (in>>clockCapability) && clockCapability=="4");
+    if (!legacy && !query && (operation<3 || operation>12 || !(in>>value) || (value!=0 && value!=1))) return;
+    // Studio advertises the weather and Japanese clock extensions in order. Older clients still see their masks.
+    std::string capability;
+    const bool extendedClock=clockRequest && (in>>capability) && capability=="4";
+    const bool japaneseResponse=extendedClock && (in>>capability) && capability=="5";
+    if (operation==12 && !japaneseResponse) return;
     const bool previousScroll=app.modeScroll,previousAcross=app.modeScrollAcross;
     const unsigned previousModes=app.nav.enabledModes;
     const bool previousClockScroll=app.clockScroll;
@@ -164,8 +170,10 @@ void pollModeScrollRequest(Millis now) {
     reply<<id<<' '<<getpid()<<' ';
     if (legacy) reply<<(status ? status : int(app.modeScroll));
     else if (clockRequest) {
-        const unsigned targets=weatherResponse ? app.clockScrollTargets : (app.clockScrollTargets & defaultClockScrollTargets);
-        reply<<status<<' '<<app.clockScroll<<' '<<targets;
+        const unsigned available=japaneseResponse ? allClockScrollTargets :
+            (extendedClock || operation==11 ? japaneseClockScrollTarget-1 : defaultClockScrollTargets);
+        reply<<status<<' '<<app.clockScroll<<' '<<(app.clockScrollTargets & available);
+        if (japaneseResponse) reply<<" 5";
     }
     else reply<<status<<' '<<app.modeScroll<<' '<<app.modeScrollAcross<<' '<<app.nav.enabledModes;
     reply<<'\n'; reply.close();

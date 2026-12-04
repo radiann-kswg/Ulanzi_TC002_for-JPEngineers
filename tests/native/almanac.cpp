@@ -95,24 +95,29 @@ void japaneseClockViews(time_t utc) {
     clock.command(Action::Next,50);
     auto menu=screen(clock,50,utc);
     assert(menu.main=="和時計" && menu.servicePage==3 && menu.menuCount==9);
-    clock.command(Action::Next,60);
-    assert(screen(clock,60,utc).main=="天気");
-    clock.command(Action::Previous,70);
-    clock.command(Action::HoldKnob,80);
-    auto time=screen(clock,80,utc);
+    clock.command(Action::Center,51);
+    assert(clock.clockScroll && screen(clock,51,utc).main=="自動 ON");
+    assert(screen(clock,1251,utc).modeScroll);
+    clock.command(Action::Center,1252);
+    assert(!clock.clockScroll);
+    clock.command(Action::Next,1260);
+    assert(screen(clock,1260,utc).main=="天気");
+    clock.command(Action::Previous,1270);
+    clock.command(Action::HoldKnob,1280);
+    auto time=screen(clock,1280,utc);
     assert(time.japaneseClock && time.main=="--:--" && time.sub.empty());
-    assert(screen(clock,80,0).main=="時刻待ち");
+    assert(screen(clock,1280,0).main=="時刻待ち");
     clock.feed.hasLocation=true;
     clock.feed.latitude=35.68;
     clock.feed.longitude=139.76;
-    selectDisplay(clock,31,90);
-    auto combined=screen(clock,90,utc);
+    selectDisplay(clock,31,1290);
+    auto combined=screen(clock,1290,utc);
     assert(combined.japaneseClock && combined.main!="--:--" && combined.sub=="冬至");
-    selectDisplay(clock,23,100);
-    auto term=screen(clock,100,utc);
+    selectDisplay(clock,23,1300);
+    auto term=screen(clock,1300,utc);
     assert(term.japaneseClock && term.main.empty() && term.sub=="冬至");
-    selectDisplay(clock,7,110);
-    assert(clock.nav.page[3]==1 && !screen(clock,110,utc).japaneseClock);
+    selectDisplay(clock,7,1310);
+    assert(clock.nav.page[3]==1 && !screen(clock,1310,utc).japaneseClock);
 }
 
 int main() {

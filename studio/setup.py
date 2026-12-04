@@ -130,7 +130,7 @@ def _mode_scroll_mailbox(address, adb, *, extended_clock=False):
         if value is not None:
             fields += f" {value}"
         if extended_clock:
-            fields += " 4"  # Accept four clock targets in the reply.
+            fields += " 4 5"  # Older firmware reads only the first capability.
         command = (f"echo '{fields}' > {temp} && "
                    f"mv {temp} {inbox} && echo READY")
         if run("-s", serial, "shell", command).stdout.strip() != "READY":
@@ -207,25 +207,31 @@ def configure_mode_scroll(address, adb, option=None, enabled=None):
 class ClockScrollSettings:
     enabled: bool
     mask: int
+    japanese_supported: bool = False
 
 
 def configure_clock_scroll(address, adb, option=None, enabled=None):
     """Read or update automatic rotation within the clock category."""
-    operations = {"auto": 7, "world": 8, "clock": 9, "calendar": 10, "weather": 11}
+    operations = {"auto": 7, "world": 8, "clock": 9, "calendar": 10, "weather": 11, "japanese": 12}
     operation = _scroll_operation(operations, option, enabled)
     request = _mode_scroll_mailbox(address, adb, extended_clock=True)
-    valid_masks = tuple(str(mask) for mask in range(16))
 
     def read_settings(pid, command, value=None):
         clock_pid, reply = request(pid, command, value)
-        if len(reply) == 3 and reply[0] == "2":
-            raise RuntimeError("時計に設定を保存できませんでした。")
-        if (len(reply) != 3 or reply[0] != "0" or reply[1] not in ("0", "1") or
-                reply[2] not in valid_masks):
+        japanese_supported = reply[3:] == ["5"]
+        if len(reply) != 3 and not japanese_supported:
             raise RuntimeError("時計から巡回対象を読み取れませんでした。")
-        return clock_pid, ClockScrollSettings(reply[1] == "1", int(reply[2]))
+        status, enabled, mask = reply[:3]
+        if status == "2":
+            raise RuntimeError("時計に設定を保存できませんでした。")
+        valid_masks = {str(value) for value in range(32 if japanese_supported else 16)}
+        if status != "0" or enabled not in ("0", "1") or mask not in valid_masks:
+            raise RuntimeError("時計から巡回対象を読み取れませんでした。")
+        return clock_pid, ClockScrollSettings(enabled == "1", int(mask), japanese_supported)
 
     pid, saved = read_settings(0, -3)
+    if option == "japanese" and not saved.japanese_supported:
+        raise RuntimeError("和時計を巡回に含めるには、時計側のアプリを更新してください。")
     if operation is not None:
         _, saved = read_settings(pid, operation, int(enabled))
     return saved
