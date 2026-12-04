@@ -120,20 +120,29 @@ class StudioWindowTests(unittest.TestCase):
 
         card = next(w.master for w in descendants(self.app.settings)
                     if isinstance(w, ttk.Label) and w.cget("text") == "時計カテゴリの自動送り")
-        enable = next(w for w in descendants(card) if isinstance(w, ttk.Button) and w.cget("text") == "オンにする")
-        calendar_label = next(w for w in card.winfo_children()
-                              if isinstance(w, ttk.Label) and w.cget("text") == "カレンダー（暦）")
-        row = card.grid_slaves(row=int(calendar_label.grid_info()["row"]), column=1)[0]
-        exclude = next(w for w in row.winfo_children() if w.cget("text") == "巡回から外す")
+
+        def button(label, action):
+            title = next(w for w in card.winfo_children() if isinstance(w, ttk.Label) and w.cget("text") == label)
+            row = card.grid_slaves(row=int(title.grid_info()["row"]), column=1)[0]
+            return next(w for w in row.winfo_children() if w.cget("text") == action)
+
+        steps = (
+            ("自動送り", "オンにする", "auto", True, 7, "世界時計・時刻・カレンダー（暦）"),
+            ("カレンダー（暦）", "巡回から外す", "calendar", False, 3, "世界時計・時刻"),
+            ("天気", "巡回に含める", "weather", True, 11, "世界時計・時刻・天気"),
+            ("世界時計", "巡回から外す", "world", False, 10, "時刻・天気"),
+            ("天気", "巡回から外す", "weather", False, 2, "時刻"),
+        )
         with patch.object(self.app.status, "run", side_effect=execute), \
              patch("studio.settings_page.device_target", return_value=("192.0.2.20", "adb")), \
-             patch("studio.settings_page.configure_clock_scroll", return_value=ClockScrollSettings(True, 3)) as change:
-            enable.invoke()
-            change.assert_called_once_with("192.0.2.20", "adb", "auto", True)
-            exclude.invoke()
-            self.assertEqual(change.call_args.args, ("192.0.2.20", "adb", "calendar", False))
-        self.assertEqual(self.app.status.text.get(),
-                         "時計カテゴリの自動送りはオンです。巡回対象は「世界時計・時刻」です。")
+             patch("studio.settings_page.configure_clock_scroll") as change:
+            for label, action, option, enabled, mask, shown in steps:
+                with self.subTest(label=label, action=action):
+                    change.return_value = ClockScrollSettings(True, mask)
+                    button(label, action).invoke()
+                    change.assert_called_with("192.0.2.20", "adb", option, enabled)
+                    self.assertEqual(self.app.status.text.get(),
+                                     f"時計カテゴリの自動送りはオンです。巡回対象は「{shown}」です。")
 
     def test_claude_projects_checkbox_uses_saved_bridge_settings(self):
         settings = self.app.settings

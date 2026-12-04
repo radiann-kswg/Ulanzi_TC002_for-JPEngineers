@@ -12,7 +12,7 @@ from .setup import configure_clock_scroll, configure_mode_scroll, device_target,
 
 class SettingsPage(ttk.Frame):
     DEVELOPER_MODES = (("github", "GitHub"), ("claude", "Claude"), ("codex", "Codex"))
-    CLOCK_MODES = (("world", "世界時計"), ("clock", "時刻"), ("calendar", "カレンダー（暦）"))
+    CLOCK_MODES = (("world", "世界時計"), ("clock", "時刻"), ("calendar", "カレンダー（暦）"), ("weather", "天気"))
     WEEKDAY_OPTIONS = (
         ("sunday", "日曜のみ変更"),
         ("sunday_holiday", "日曜・祝日のみ変更"),
@@ -120,7 +120,7 @@ class SettingsPage(ttk.Frame):
         for row, (code, name) in enumerate(self.CLOCK_MODES, start=2):
             mode_row(clock_rotation, row, name, (("巡回に含める", lambda key=code: self.change_clock_scroll(key, True)),
                                                  ("巡回から外す", lambda key=code: self.change_clock_scroll(key, False))))
-        self.hint(clock_rotation, 5, "巡回対象から外した画面は、時計で手動選択できます。")
+        self.hint(clock_rotation, len(self.CLOCK_MODES) + 2, "巡回対象から外した画面は、時計で手動選択できます。")
 
         controls = self.card("PC ブリッジ")
         controls.grid(row=6, column=0, columnspan=2, sticky="ew")

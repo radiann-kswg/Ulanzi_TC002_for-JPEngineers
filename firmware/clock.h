@@ -9,7 +9,8 @@
 
 namespace tc {
 constexpr Millis modeScrollInterval=15000;
-constexpr int clockScrollPageCount=3;
+constexpr int clockScrollPageCount=4;
+constexpr unsigned defaultClockScrollTargets=7;
 constexpr unsigned allClockScrollTargets=(1u<<clockScrollPageCount)-1;
 inline const char* categoryName(int category) {
     static const char* names[]={"GitHub","Claude","Codex","時計"}; return names[category];
@@ -35,7 +36,7 @@ struct Clock {
     bool modeScroll=false;
     bool modeScrollAcross=false;
     bool clockScroll=false;
-    unsigned clockScrollTargets=allClockScrollTargets;
+    unsigned clockScrollTargets=defaultClockScrollTargets;
     Millis clockScrollAt=-1;
     std::string notice;
     int noticeService=-1,noticePage=-1;
@@ -172,7 +173,7 @@ struct Clock {
         return modeScroll && nav.category<3 && nav.categoryEnabled(nav.category) && nav.level==Level::Screen && !nav.busy &&
             !alarmActive && !popupActive && now>=noticeUntil;
     }
-    bool rotateClockPage(Millis now,bool calendarEntryFinished=false) {
+    bool rotateClockPage(Millis now,bool entryFinished=false) {
         const int current=nav.page[3];
         if (!clockScroll || !clockScrollTargets || nav.category!=3 || current>=clockScrollPageCount ||
             clockScrollTargets==(1u<<current) || nav.level!=Level::Screen || nav.busy || alarmActive ||
@@ -181,7 +182,11 @@ struct Clock {
             return false;
         }
         if (clockScrollAt<0) clockScrollAt=now+modeScrollInterval;
-        if (now<clockScrollAt || (current==2 && !calendarEntryFinished)) return false;
+        if (now<clockScrollAt || (current==2 && !entryFinished)) return false;
+        if (current==3) {
+            const auto rows=feed.pages[3][3].size();
+            if (rows && (!entryFinished || selection%rows!=rows-1)) return false;
+        }
         for (int step=1;step<clockScrollPageCount;++step) {
             const int next=(current+step)%clockScrollPageCount;
             if (!(clockScrollTargets & (1u<<next))) continue;
@@ -255,7 +260,8 @@ struct Clock {
         Sound cue=Sound::None;
         const int clockPage=nav.page[3];
         const bool onDial=!nav.busy && nav.category==3 && nav.level==Level::Screen &&
-            (clockPage<=1 || (clockScroll && clockPage==2 && (clockScrollTargets & (1u<<2))));
+            (clockPage<=1 || (clockScroll && clockPage<clockScrollPageCount &&
+                             (clockScrollTargets & (1u<<clockPage))));
         const bool otherJstChime=nav.busy || (nav.category<3 && nav.level==Level::Screen);
         const int offset=onDial && clockPage==0 ? world.offset() :
             (onDial || otherJstChime ? 540 : noChimeOffset);

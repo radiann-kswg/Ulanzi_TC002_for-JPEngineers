@@ -56,6 +56,19 @@ int main() {
         assert(calendar.advance(1000,midnight)==(mask==4 ? Sound::Midnight : Sound::StopwatchTick));
         assert(calendar.advance(2000,midnight+1)==(mask==4 ? Sound::Tick : Sound::StopwatchTick));
     }
+    for (bool enabled : {false,true}) for (unsigned mask : {0u,7u,8u,15u}) {
+        Clock weather;
+        weather.nav.page[3]=3;
+        weather.clockScroll=enabled;
+        weather.clockScrollTargets=mask;
+        weather.stopwatch.toggle(0);
+        const bool usesClockAudio=enabled && (mask & 8u);
+        assert(weather.advance(0,midnight-1)==Sound::None);
+        assert(weather.advance(1000,midnight)==(usesClockAudio ? Sound::Midnight : Sound::StopwatchTick));
+        assert(weather.advance(2000,midnight+1)==(usesClockAudio ? Sound::Tick : Sound::StopwatchTick));
+        assert(weather.advance(60500,midnight+59)==(usesClockAudio ? Sound::None : Sound::StopwatchTick));
+        assert(weather.advance(61000,midnight+60)==(usesClockAudio ? Sound::Minute : Sound::StopwatchTick));
+    }
     Clock zoneChange;
     zoneChange.clockScroll=true;
     zoneChange.world.base=60;

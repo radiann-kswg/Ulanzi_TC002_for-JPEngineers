@@ -138,6 +138,7 @@ inline Layout screen(const Clock& clock, Millis now, time_t utc) {
     if (c==3 && p==3) {
         size_t index=clock.selection%rows.size();
         v.weatherKind=index<clock.feed.weatherKinds.size()?clock.feed.weatherKinds[index]:"cloud";
+        if (v.weatherKind.empty()) v.weatherKind="cloud";
         v.automatic=clock.autoAt>=0 && clock.entered==clock.autoAt;
     }
     const bool disconnected=utc-clock.feed.generated>90 || clock.feed.generated>utc+90;

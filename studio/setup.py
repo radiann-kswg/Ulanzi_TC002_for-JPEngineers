@@ -111,7 +111,7 @@ def debug_device(address, adb, restore):
     return f"{address} の一時設定を解除しました。" if restore else f"{address} で独自時計が起動しました。"
 
 
-def _mode_scroll_mailbox(address, adb):
+def _mode_scroll_mailbox(address, adb, *, extended_clock=False):
     serial = str(ipaddress.IPv4Address(address)) + ":5555"
 
     def run(*args):
@@ -129,6 +129,8 @@ def _mode_scroll_mailbox(address, adb):
         fields = f"{token} {pid} {operation}"
         if value is not None:
             fields += f" {value}"
+        if extended_clock:
+            fields += " 4"  # Accept four clock targets in the reply.
         command = (f"echo '{fields}' > {temp} && "
                    f"mv {temp} {inbox} && echo READY")
         if run("-s", serial, "shell", command).stdout.strip() != "READY":
@@ -209,15 +211,17 @@ class ClockScrollSettings:
 
 def configure_clock_scroll(address, adb, option=None, enabled=None):
     """Read or update automatic rotation within the clock category."""
-    operation = _scroll_operation({"auto": 7, "world": 8, "clock": 9, "calendar": 10}, option, enabled)
-    request = _mode_scroll_mailbox(address, adb)
+    operations = {"auto": 7, "world": 8, "clock": 9, "calendar": 10, "weather": 11}
+    operation = _scroll_operation(operations, option, enabled)
+    request = _mode_scroll_mailbox(address, adb, extended_clock=True)
+    valid_masks = tuple(str(mask) for mask in range(16))
 
     def read_settings(pid, command, value=None):
         clock_pid, reply = request(pid, command, value)
         if len(reply) == 3 and reply[0] == "2":
             raise RuntimeError("時計に設定を保存できませんでした。")
         if (len(reply) != 3 or reply[0] != "0" or reply[1] not in ("0", "1") or
-                len(reply[2]) != 1 or reply[2] not in "01234567"):
+                reply[2] not in valid_masks):
             raise RuntimeError("時計から巡回対象を読み取れませんでした。")
         return clock_pid, ClockScrollSettings(reply[1] == "1", int(reply[2]))
 

@@ -1,8 +1,60 @@
 #include "../../firmware/screen.h"
 #include <cassert>
 using namespace tc;
+
+void weatherScroll(time_t utc) {
+    Clock clock;
+    clock.clockScroll=true;
+    clock.clockScrollTargets=allClockScrollTargets;
+    clock.nav.page[3]=2;
+    clock.feed.generated=utc;
+    const auto& rows=clock.feed.pages[3][3];
+    for (int n=0;n<8;++n) clock.feed.pages[3][3].push_back({utc,std::to_string(n),false});
+    clock.feed.weatherKinds={"place","","temp","humidity","pressure","high","low","air"};
+    assert(!clock.rotateClockPage(0));
+    assert(clock.rotateClockPage(15000,true) && clock.nav.page[3]==3);
+    Glyph fallback{'?',8,7,{127},0};
+    Font font{&fallback,1};
+    Millis now=15000;
+    for (size_t n=0;n<rows.size();++n) {
+        auto view=screen(clock,now,utc);
+        assert(view.main==rows[n].text && view.servicePage==-1 && !view.weatherKind.empty());
+        if (n==1) assert(view.weatherKind=="cloud");
+        auto dwell=paint(view,font,font,font,0).advanceAfter;
+        assert(dwell>=3600);
+        now+=dwell;
+        assert(!clock.rotateClockPage(now));
+        if (n+1<rows.size()) {
+            assert(!clock.rotateClockPage(now,true));
+            assert(clock.autoBrowse(now));
+        }
+    }
+    assert(clock.rotateClockPage(now,true) && clock.nav.page[3]==0 && clock.selection==0);
+
+    clock.nav.page[3]=3;
+    clock.clockScrollTargets=1u<<3;
+    assert(!clock.rotateClockPage(now+15000,true) && clock.autoBrowse(now+15000));
+    clock.clockScrollTargets=(1u<<3)|1u;
+    assert(!clock.rotateClockPage(now+15100));
+    clock.command(Action::Minus,now+15200);
+    clock.command(Action::Minus,now+15300);
+    assert(clock.selection==rows.size()-1);
+    assert(!clock.rotateClockPage(now+15300));
+    assert(!clock.rotateClockPage(now+30100,true));
+    assert(clock.rotateClockPage(now+30300,true));
+
+    Clock missing;
+    missing.clockScroll=true;
+    missing.clockScrollTargets=(1u<<3)|1u;
+    missing.nav.page[3]=3;
+    assert(screen(missing,0,0).main=="未取得");
+    assert(!missing.rotateClockPage(0) && !missing.rotateClockPage(14999));
+    assert(missing.rotateClockPage(15000) && missing.nav.page[3]==0);
+}
+
 int main() {
     const time_t utc=1704034800;
+    weatherScroll(utc);
     Clock clock;
     clock.nav.page[3]=2;
     clock.feed.hasLocation=true;

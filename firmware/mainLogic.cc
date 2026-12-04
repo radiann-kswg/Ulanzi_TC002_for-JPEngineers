@@ -120,11 +120,14 @@ void pollModeScrollRequest(Millis now) {
         id.find_first_not_of("0123456789abcdef")!=std::string::npos) return;
     // Legacy clients read/write the master switch. New clients can address one preference at a time.
     const bool legacy=operation>=-1 && operation<=1;
-    const bool clockRequest=operation==-3 || (operation>=7 && operation<=10);
+    const bool clockRequest=operation==-3 || (operation>=7 && operation<=11);
     const bool query=operation>=-3 && operation<=-1;
     if (query ? pid!=0 : pid!=getpid()) return;
     int value=0;
-    if (!legacy && !query && (operation<3 || operation>10 || !(in>>value) || (value!=0 && value!=1))) return;
+    if (!legacy && !query && (operation<3 || operation>11 || !(in>>value) || (value!=0 && value!=1))) return;
+    // Old Studio accepts only the three original clock target bits in replies.
+    std::string clockCapability;
+    const bool weatherResponse=operation==11 || (clockRequest && (in>>clockCapability) && clockCapability=="4");
     const bool previousScroll=app.modeScroll,previousAcross=app.modeScrollAcross;
     const unsigned previousModes=app.nav.enabledModes;
     const bool previousClockScroll=app.clockScroll;
@@ -158,7 +161,10 @@ void pollModeScrollRequest(Millis now) {
     std::ofstream reply(temp);
     reply<<id<<' '<<getpid()<<' ';
     if (legacy) reply<<(status ? status : int(app.modeScroll));
-    else if (clockRequest) reply<<status<<' '<<app.clockScroll<<' '<<app.clockScrollTargets;
+    else if (clockRequest) {
+        const unsigned targets=weatherResponse ? app.clockScrollTargets : (app.clockScrollTargets & defaultClockScrollTargets);
+        reply<<status<<' '<<app.clockScroll<<' '<<targets;
+    }
     else reply<<status<<' '<<app.modeScroll<<' '<<app.modeScrollAcross<<' '<<app.nav.enabledModes;
     reply<<'\n'; reply.close();
     if (reply) rename(temp,"/tmp/tc002-mode-scroll.response");
@@ -259,7 +265,7 @@ void update() {
     const bool allowPopup=canInterrupt(playing,Sound::Notification) || !effectBusy();
     auto cue=app.advance(now,utc,allowPopup);
     if (!app.alarmActive) cue=preferSound(cue,button);
-    app.rotateClockPage(now,!usableEpoch(utc));
+    app.rotateClockPage(now,app.nav.page[3]==2 && !usableEpoch(utc));
     Layout view=screen(app,now,utc);
     static Layout last;
     static Millis animationTime=0,entered=-1,redrawAt=0,modeScrollAt=0;
@@ -280,7 +286,8 @@ void update() {
         if (view.popup) {
             cue=preferSound(cue,app.nextPopup(app.mayShowPopup(cue,allowPopup)));
             view=screen(app,now,utc);
-        } else if ((view.calendarPanel>=0 && app.rotateClockPage(now,true)) || app.autoBrowse(now)) {
+        } else if (((view.calendarPanel>=0 || !view.weatherKind.empty()) && app.rotateClockPage(now,true)) ||
+                   app.autoBrowse(now)) {
             view=screen(app,now,utc);
         }
         animationTime=0;

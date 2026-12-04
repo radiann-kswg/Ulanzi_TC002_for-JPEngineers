@@ -67,6 +67,29 @@ class SetupTest(unittest.TestCase):
                 setup.configure_mode_scroll("192.0.2.1", "adb", "across", True)
             self.assertEqual([call.args for call in request.call_args_list], [(0, -2, None), (42, 3, 1)])
 
+    def test_clock_scroll_requests_the_four_target_protocol(self):
+        commands = []
+        pending = ""
+
+        def adb(args, **kwargs):
+            nonlocal pending
+            command = args[-1]
+            if command.startswith("echo '"):
+                nonce, *fields = command.split("'", 2)[1].split()
+                commands.append(tuple(map(int, fields)))
+                pending = f"{nonce} 42 0 1 {7 if len(commands) == 1 else 15}"
+                stdout = "READY"
+            elif command == "cat /tmp/tc002-mode-scroll.response":
+                stdout = pending
+            else:
+                stdout = "device"
+            return setup.subprocess.CompletedProcess(args, 0, stdout=stdout)
+
+        with patch.object(setup.subprocess, "run", side_effect=adb):
+            self.assertEqual(setup.configure_clock_scroll("192.0.2.1", "adb", "weather", True),
+                             setup.ClockScrollSettings(True, 15))
+        self.assertEqual(commands, [(0, -3, 4), (42, 11, 1, 4)])
+
     def test_clock_scroll_options_are_separate_from_developer_modes(self):
         target = ("192.0.2.1", "adb")
         with patch.object(setup, "_mode_scroll_mailbox") as mailbox:
@@ -75,16 +98,22 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(setup.configure_clock_scroll(*target), setup.ClockScrollSettings(False, 7))
             request.assert_called_once_with(0, -3, None)
 
-            for option, code, mask in (("auto", 7, 7), ("world", 8, 6), ("clock", 9, 5), ("calendar", 10, 3)):
-                with self.subTest(option=option):
+            for option, code, enabled, mask in (
+                ("auto", 7, True, 7), ("world", 8, False, 6), ("clock", 9, False, 5),
+                ("calendar", 10, False, 3), ("weather", 11, True, 15), ("weather", 11, False, 7),
+            ):
+                with self.subTest(option=option, enabled=enabled):
                     request.reset_mock()
-                    enabled = option == "auto"
-                    request.side_effect = [(42, ["0", "0", "7"]), (42, ["0", str(int(enabled)), str(mask)])]
+                    master_ack = option == "auto"
+                    request.side_effect = [(42, ["0", "0", "7"]), (42, ["0", str(int(master_ack)), str(mask)])]
                     self.assertEqual(setup.configure_clock_scroll(*target, option, enabled),
-                                     setup.ClockScrollSettings(enabled, mask))
+                                     setup.ClockScrollSettings(master_ack, mask))
                     self.assertEqual([call.args for call in request.call_args_list],
                                      [(0, -3, None), (42, code, int(enabled))])
 
+            request.side_effect = [(42, ["0", "1", "16"])]
+            with self.assertRaisesRegex(RuntimeError, "時計から巡回対象を読み取れません"):
+                setup.configure_clock_scroll(*target)
             request.reset_mock()
             request.side_effect = [(42, ["0", "0", "7"]), (42, ["2", "0", "7"])]
             with self.assertRaisesRegex(RuntimeError, "時計に設定を保存できません"):
