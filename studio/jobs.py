@@ -5,6 +5,35 @@ import tkinter as tk
 from tkinter import ttk
 
 
+def run_in_thread(widget, worker, complete):
+    """Deliver a worker's result on the Tk thread and return a polling cancel callback."""
+    result = Queue(maxsize=1)
+
+    def work():
+        try:
+            result.put(worker())
+        except Exception as error:
+            result.put(str(error) or type(error).__name__)
+
+    def collect():
+        nonlocal poll_id
+        try:
+            value = result.get_nowait()
+        except Empty:
+            poll_id = widget.after(90, collect)
+            return
+        poll_id = None
+        complete(value)
+
+    def cancel():
+        if poll_id is not None:
+            widget.after_cancel(poll_id)
+
+    Thread(target=work, daemon=True).start()
+    poll_id = widget.after(90, collect)
+    return cancel
+
+
 class TaskStatus(ttk.Frame):
     def __init__(self, parent):
         super().__init__(parent, style="Status.TFrame", padding=(18, 8))
@@ -34,32 +63,18 @@ class TaskStatus(ttk.Frame):
         if not self.busy:
             self.text.set(text)
 
-    def run(self, title, worker):
+    def run(self, title, worker, *, complete=None):
         if self.busy:
             return False
         self.set_busy(True)
         self.text.set(title)
         self.bar.grid()
         self.bar.start(35)
-        result = Queue(maxsize=1)
-
-        def work():
-            try:
-                result.put(worker())
-            except Exception as error:
-                result.put(str(error) or type(error).__name__)
-
-        def collect():
-            try:
-                value = result.get_nowait()
-            except Empty:
-                self.after(90, collect)
-                return
+        def finish(value):
             self.bar.stop()
             self.bar.grid_remove()
             self.set_busy(False)
-            self.message(value)
+            self.message(value if complete is None else complete(value))
 
-        Thread(target=work, daemon=True).start()
-        self.after(90, collect)
+        run_in_thread(self, worker, finish)
         return True

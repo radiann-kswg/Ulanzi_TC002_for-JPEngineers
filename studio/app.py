@@ -123,6 +123,7 @@ class StudioWindow:
         self.heading.configure(text=PAGES[key])
         self.nav[key].configure(style="Selected.Nav.TButton")
         self.pages[key].grid(row=1, column=0, sticky="nsew")
+        self.settings.set_clock_sync_active(key == "settings")
 
     def shortcut_save(self, _event):
         if self.current == "settings" and not self.status.busy:

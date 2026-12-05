@@ -35,8 +35,37 @@ class StudioWindowTests(unittest.TestCase):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.path = Path(folder) / "bridge/local.json"
         self.enterContext(patch("studio.setup.load_paths", return_value=("", "")))
+        self.enterContext(patch("studio.setup._mode_scroll_mailbox",
+                                side_effect=AssertionError("Unexpected device connection in Studio UI tests")))
         self.app = create_window(self.root, self.path)
         self.root.update()
+
+    def wait_for(self, ready, description):
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            self.root.update()
+            if ready():
+                return
+            time.sleep(0.01)
+        self.fail(description)
+
+    def clock_sync_window(self, read_clock, interval=250):
+        from studio.app import create_window
+        from studio.settings_page import SettingsPage
+
+        self.path.parent.mkdir()
+        self.path.write_text(json.dumps({"device": "192.0.2.20"}), encoding="utf-8")
+
+        def target(path, _ide):
+            return json.loads(path.read_text(encoding="utf-8"))["device"], "adb"
+
+        self.enterContext(patch.object(SettingsPage, "CLOCK_SYNC_MS", interval, create=True))
+        self.enterContext(patch("studio.settings_page.device_target", side_effect=target))
+        query = self.enterContext(patch("studio.settings_page.configure_clock_scroll", side_effect=read_clock))
+        window = tk.Toplevel(self.root)
+        window.withdraw()
+        self.addCleanup(window.destroy)
+        return create_window(window, self.path), query
 
     def key(self, widget, sequence):
         # A virtual event exercises the registered shortcut from its child widget
@@ -115,8 +144,9 @@ class StudioWindowTests(unittest.TestCase):
     def test_clock_rotation_controls_show_the_selected_targets(self):
         from studio.setup import ClockScrollSettings
 
-        def execute(title, worker):
-            self.app.status.message(worker())
+        def execute(title, worker, *, complete=None):
+            value = worker()
+            self.app.status.message(complete(value) if complete else value)
 
         card = next(w.master for w in descendants(self.app.settings)
                     if isinstance(w, ttk.Label) and w.cget("text") == "時計カテゴリの自動送り")
@@ -145,6 +175,90 @@ class StudioWindowTests(unittest.TestCase):
                     change.assert_called_with("192.0.2.20", "adb", option, enabled)
                     self.assertEqual(self.app.status.text.get(),
                                      f"時計カテゴリの自動送りはオンです。巡回対象は「{shown}」です。")
+                    states = self.app.settings.clock_scroll_states
+                    self.assertEqual(states["auto"].get(), "オン")
+                    for code, _, bit in self.app.settings.CLOCK_MODES:
+                        self.assertEqual(states[code].get(), "対象" if mask & bit else "対象外")
+
+    def test_clock_rotation_sync_reads_at_startup_and_recovers_after_disconnect(self):
+        from studio.setup import ClockScrollSettings
+
+        live = ClockScrollSettings(True, 30, japanese_supported=True)
+
+        def read_clock(_address, _adb, option=None, enabled=None):
+            self.assertIsNone(option)
+            self.assertIsNone(enabled)
+            if isinstance(live, RuntimeError):
+                raise live
+            return live
+
+        app, query = self.clock_sync_window(read_clock)
+        self.wait_for(lambda: query.called, "Opening Studio did not read the saved clock")
+        notice = app.settings.clock_sync_notice
+        states = app.settings.clock_scroll_states
+        self.wait_for(lambda: states["world"].get() == "対象外", "No initial state from the saved clock")
+        self.assertEqual(query.call_args.args[:2], ("192.0.2.20", "adb"))
+        self.assertEqual(notice.get(), "時計の設定を同期しました。")
+        self.assertEqual(states["auto"].get(), "オン")
+        self.assertEqual(states["japanese"].get(), "対象")
+        shown_states = {str(widget.cget("textvariable")) for widget in descendants(app.settings)
+                        if isinstance(widget, ttk.Label)}
+        self.assertTrue(all(str(state) in shown_states for state in states.values()))
+
+        live = ClockScrollSettings(False, 31, japanese_supported=True)
+        self.wait_for(lambda: states["world"].get() == "対象", "A later device setting was not picked up")
+        self.assertEqual(states["auto"].get(), "オフ")
+
+        live = RuntimeError("clock connection lost")
+        app.show_page("setup")
+        before = query.call_count
+        elapsed = Event()
+        self.root.after(650, elapsed.set)
+        self.wait_for(elapsed.is_set, "The UI event loop did not finish the pause check")
+        self.assertEqual(query.call_count, before)
+        app.show_page("settings")
+        self.wait_for(lambda: "取得できません" in notice.get(), "No disconnect message")
+        self.assertTrue(all(state.get() == "—" for state in states.values()))
+
+        live = ClockScrollSettings(True, 7)
+        self.wait_for(lambda: states["japanese"].get() == "未対応", "Sync did not recover with a legacy reply")
+        self.assertEqual(notice.get(), "時計の設定を同期しました。")
+        self.assertEqual(states["world"].get(), "対象")
+        self.assertEqual(states["weather"].get(), "対象外")
+
+    def test_clock_rotation_sync_discards_reply_for_previous_saved_address(self):
+        from studio.setup import ClockScrollSettings
+
+        first_started, first_reply = Event(), Event()
+        second_started, second_reply = Event(), Event()
+
+        def read_clock(address, _adb, option=None, enabled=None):
+            if address == "192.0.2.20":
+                first_started.set()
+                first_reply.wait(5)
+                return ClockScrollSettings(True, 31, japanese_supported=True)
+            self.assertEqual(address, "192.0.2.21")
+            second_started.set()
+            second_reply.wait(5)
+            return ClockScrollSettings(False, 30, japanese_supported=True)
+
+        app, _ = self.clock_sync_window(read_clock, interval=10_000)
+        settings = app.settings
+        try:
+            self.wait_for(first_started.is_set, "The first saved clock was not queried")
+            states = settings.clock_scroll_states
+            settings.variables["device"].set("192.0.2.21")
+            self.assertTrue(settings.persist())
+            first_reply.set()
+            self.wait_for(second_started.is_set, "The newly saved clock was not queried immediately")
+            self.assertEqual(states["world"].get(), "—")
+            self.assertEqual(states["auto"].get(), "—")
+            second_reply.set()
+            self.wait_for(lambda: states["world"].get() == "対象外", "The new clock's reply was not applied")
+            self.assertEqual(states["auto"].get(), "オフ")
+        finally:
+            first_reply.set()
+            second_reply.set()
 
     def test_claude_projects_checkbox_uses_saved_bridge_settings(self):
         settings = self.app.settings

@@ -1,16 +1,29 @@
 """Connection, data source and bridge controls for the Windows settings screen."""
+from functools import partial
 from pathlib import Path
+from threading import Lock
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from bridge import config
+from .jobs import run_in_thread
 from .map_picker import MapPicker
 from .runner import bridge_action
 from .settings import Fields, save
 from .setup import configure_clock_scroll, configure_mode_scroll, device_target, mode_scroll
 
 
+def _clock_request(path, mailbox, command, *args, expected_address=None):
+    # All rotation operations use the same mailbox on the clock.
+    with mailbox:
+        address, adb = device_target(path, "")
+        if expected_address is not None and address != expected_address:
+            raise ValueError("接続先が変更されました。設定を再読み込みしてください。")
+        return command(address, adb, *args)
+
+
 class SettingsPage(ttk.Frame):
+    CLOCK_SYNC_MS = 10000
     DEVELOPER_MODES = (("github", "GitHub"), ("claude", "Claude"), ("codex", "Codex"))
     CLOCK_MODES = (("world", "世界時計", 1 << 0), ("clock", "時刻", 1 << 1),
                    ("calendar", "カレンダー（暦）", 1 << 2), ("japanese", "和時計", 1 << 4), ("weather", "天気", 1 << 3))
@@ -31,6 +44,15 @@ class SettingsPage(ttk.Frame):
                           for key, field in Fields.__dataclass_fields__.items()}
         self.notice = tk.StringVar(self)
         self.saved_device = tk.StringVar(self)
+        self.clock_scroll_states = {code: tk.StringVar(self, value="—")
+                                    for code in ("auto", *(mode[0] for mode in self.CLOCK_MODES))}
+        self.clock_sync_notice = tk.StringVar(self, value="時計の接続先を保存すると、自動で同期します。")
+        self._clock_mailbox = Lock()
+        self._clock_sync_active = False
+        self._clock_sync_target = None
+        self._clock_sync_timer = None
+        self._clock_sync_pending = None
+        self._clock_sync_generation = 0
         self.columnconfigure((0, 1), weight=1, uniform="panels")
 
         pair = ttk.Frame(self)
@@ -131,11 +153,14 @@ class SettingsPage(ttk.Frame):
         mode_row(clock_rotation, 1, "自動送り", (("オンにする", lambda: self.change_clock_scroll("auto", True)),
                                                ("オフにする", lambda: self.change_clock_scroll("auto", False)),
                                                ("巡回設定を確認", self.change_clock_scroll)))
+        self.clock_scroll_label(clock_rotation, 1, "auto")
         for row, (code, name, _) in enumerate(self.CLOCK_MODES, start=2):
             mode_row(clock_rotation, row, name, (("巡回に含める", lambda key=code: self.change_clock_scroll(key, True)),
                                                  ("巡回から外す", lambda key=code: self.change_clock_scroll(key, False))))
-        self.hint(clock_rotation, len(self.CLOCK_MODES) + 2, "巡回対象から外した画面は、時計で手動選択できます。"
-                  "和時計は「日時計」か「二十四節気」が有効なときに巡回します。")
+            self.clock_scroll_label(clock_rotation, row, code)
+        self.hint(clock_rotation, len(self.CLOCK_MODES) + 2, textvariable=self.clock_sync_notice, columns=3)
+        self.hint(clock_rotation, len(self.CLOCK_MODES) + 3, "巡回対象から外した画面は、時計で手動選択できます。"
+                  "和時計は「日時計」か「二十四節気」が有効なときに巡回します。", columns=3)
 
         controls = self.card("PC ブリッジ")
         controls.grid(row=7, column=0, columnspan=2, sticky="ew")
@@ -157,6 +182,7 @@ class SettingsPage(ttk.Frame):
         for variable in self.variables.values():
             variable.trace_add("write", self.changed)
         self.weekday_choice.trace_add("write", self.changed)
+        self.bind("<Destroy>", self._stop_clock_sync, add="+")
         self.load()
 
     def card(self, title, parent=None):
@@ -178,10 +204,15 @@ class SettingsPage(ttk.Frame):
             ttk.Checkbutton(group, text=label, style="Card.TCheckbutton", variable=self.variables[key]).grid(
                 row=0, column=index, sticky="w", padx=(12 if index else 0, 0))
 
-    def hint(self, parent, row, text):
-        label = ttk.Label(parent, text=text, style="CardMuted.TLabel", justify="left", wraplength=400)
-        label.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+    def hint(self, parent, row, text="", *, textvariable=None, columns=2):
+        label = ttk.Label(parent, text=text, textvariable=textvariable, style="CardMuted.TLabel",
+                          justify="left", wraplength=400)
+        label.grid(row=row, column=0, columnspan=columns, sticky="ew", pady=(8, 0))
         label.bind("<Configure>", lambda event: label.configure(wraplength=max(80, event.width - 4)))
+
+    def clock_scroll_label(self, card, row, code):
+        ttk.Label(card, textvariable=self.clock_scroll_states[code], style="Card.TLabel", anchor="w").grid(
+            row=row, column=2, sticky="ew", pady=(6, 0), padx=(8, 0))
 
     def values(self):
         values = {key: variable.get() for key, variable in self.variables.items()}
@@ -204,6 +235,7 @@ class SettingsPage(ttk.Frame):
         self.variables["weekday_coloring"].set(fields.weekday_coloring)
         self.weekday_choice.set(self.weekday_labels[fields.weekday_coloring])
         self.saved_device.set(fields.device)
+        self._set_clock_sync_target()
 
     def load(self):
         try:
@@ -211,6 +243,7 @@ class SettingsPage(ttk.Frame):
         except (OSError, ValueError) as error:
             self.baseline = None
             self.saved_device.set("")
+            self._set_clock_sync_target()
             self.notice.set("")
             self.status.message(f"設定を読み込めません。ファイルを確認し、再読み込みしてください。\n{error}")
             return
@@ -265,17 +298,16 @@ class SettingsPage(ttk.Frame):
         self.status.run(titles[action], lambda: bridge_action(action))
 
     def change_mode_scroll(self, enabled):
-        def change():
-            address, adb = device_target(self.path, "")
-            return mode_scroll(address, adb, enabled)
         title = "時計の自動送りを確認しています…" if enabled is None else "時計の自動送りを切り替えています…"
-        self.status.run(title, change)
+        self.status.run(title, self._clock_worker(mode_scroll, enabled))
 
     def change_developer_modes(self, option=None, enabled=None):
+        request = self._clock_worker(configure_mode_scroll, option, enabled)
+        modes = self.DEVELOPER_MODES
+
         def change():
-            address, adb = device_target(self.path, "")
-            saved = configure_mode_scroll(address, adb, option, enabled)
-            active = [name for index, (_, name) in enumerate(self.DEVELOPER_MODES) if saved.mask & (1 << index)]
+            saved = request()
+            active = [name for index, (_, name) in enumerate(modes) if saved.mask & (1 << index)]
             state = "オン" if saved.enabled else "オフ"
             scope = "有効なモードを横断" if saved.across else "モード内"
             return f"時計の自動送りは{state}です。巡回範囲は「{scope}」、有効なモードは「{'・'.join(active) or 'なし'}」です。"
@@ -284,12 +316,88 @@ class SettingsPage(ttk.Frame):
         self.status.run(title, change)
 
     def change_clock_scroll(self, option=None, enabled=None):
-        def change():
-            address, adb = device_target(self.path, "")
-            saved = configure_clock_scroll(address, adb, option, enabled)
+        if self.status.busy:
+            return
+        self._clock_sync_generation += 1
+        generation = self._clock_sync_generation
+
+        def complete(saved):
+            if generation != self._clock_sync_generation:
+                return "時計の接続先が変わりました。新しい接続先の設定を確認しています。"
+            self._show_clock_scroll(saved)
+            self._schedule_clock_sync(self.CLOCK_SYNC_MS)
+            if isinstance(saved, str):
+                return saved
             active = [name for _, name, bit in self.CLOCK_MODES if saved.mask & bit]
             state = "オン" if saved.enabled else "オフ"
             return f"時計カテゴリの自動送りは{state}です。巡回対象は「{'・'.join(active) or 'なし'}」です。"
 
         title = "時計カテゴリの巡回設定を確認しています…" if option is None else "時計カテゴリの巡回設定を変更しています…"
-        self.status.run(title, change)
+        self.status.run(title, self._clock_worker(configure_clock_scroll, option, enabled), complete=complete)
+
+    def _clock_worker(self, command, *args):
+        address = self._clock_sync_target[0] if self._clock_sync_target else None
+        return partial(_clock_request, self.path, self._clock_mailbox, command, *args, expected_address=address)
+
+    def set_clock_sync_active(self, active):
+        self._clock_sync_active = active
+        self._schedule_clock_sync(0)
+
+    def _set_clock_sync_target(self):
+        fields = self.baseline
+        target = (fields.device, fields.adb) if fields and fields.device else None
+        if target == self._clock_sync_target:
+            return
+        self._clock_sync_target = target
+        self._clock_sync_generation += 1
+        notice = "時計の設定を確認しています…" if target else "時計の接続先を保存すると、自動で同期します。"
+        self._clear_clock_scroll(notice)
+        self._schedule_clock_sync(0)
+
+    def _schedule_clock_sync(self, delay):
+        if self._clock_sync_timer is not None:
+            self.after_cancel(self._clock_sync_timer)
+            self._clock_sync_timer = None
+        if self._clock_sync_active and self._clock_sync_target and self._clock_sync_pending is None:
+            self._clock_sync_timer = self.after(delay, self._poll_clock_scroll)
+
+    def _poll_clock_scroll(self):
+        self._clock_sync_timer = None
+        if self.status.busy:
+            self._schedule_clock_sync(500)
+            return
+        generation = self._clock_sync_generation
+
+        def complete(saved):
+            self._clock_sync_pending = None
+            if generation == self._clock_sync_generation:
+                self._show_clock_scroll(saved)
+                self._schedule_clock_sync(self.CLOCK_SYNC_MS)
+            else:
+                self._schedule_clock_sync(0)
+
+        self._clock_sync_pending = run_in_thread(
+            self, self._clock_worker(configure_clock_scroll), complete)
+
+    def _clear_clock_scroll(self, notice):
+        for state in self.clock_scroll_states.values():
+            state.set("—")
+        self.clock_sync_notice.set(notice)
+
+    def _show_clock_scroll(self, saved):
+        if isinstance(saved, str):
+            self._clear_clock_scroll("時計から設定を取得できません。接続を確認してください。")
+            return
+        self.clock_scroll_states["auto"].set("オン" if saved.enabled else "オフ")
+        for code, _, bit in self.CLOCK_MODES:
+            value = "対象" if saved.mask & bit else "対象外"
+            if code == "japanese" and not saved.japanese_supported:
+                value = "未対応"
+            self.clock_scroll_states[code].set(value)
+        self.clock_sync_notice.set("時計の設定を同期しました。")
+
+    def _stop_clock_sync(self, _event):
+        self.set_clock_sync_active(False)
+        if self._clock_sync_pending is not None:
+            self._clock_sync_pending()
+            self._clock_sync_pending = None
