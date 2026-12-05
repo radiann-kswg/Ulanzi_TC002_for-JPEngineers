@@ -42,13 +42,14 @@ class SettingsTests(unittest.TestCase):
         self.assertTrue(baseline.show_weather_location)
         self.assertTrue(baseline.show_weather_pressure)
         self.assertFalse(baseline.show_weather_wind)
+        self.assertTrue(baseline.show_weather_air_quality)
         self.assertFalse(baseline.show_solar_clock)
         self.assertFalse(baseline.show_solar_term)
-        fields = replace(baseline, show_weather_location=False, show_solar_term=True)
+        fields = replace(baseline, show_weather_location=False, show_weather_air_quality=False, show_solar_term=True)
         self.assertEqual(save(self.path, baseline, fields), fields)
         result = config.read(self.path)
         self.assertEqual(result["weather"], {"showLocation": False, "showPressure": True,
-                                             "showWind": False, "futureKey": "weather"})
+                                             "showWind": False, "showAirQuality": False, "futureKey": "weather"})
         self.assertEqual(result["japaneseClock"], {"showSolarClock": False, "showSolarTerm": True,
                                                    "futureKey": "clock"})
 
@@ -87,7 +88,7 @@ class SettingsTests(unittest.TestCase):
         for bad in ({"device": "224.0.0.1"}, {"device": "0.0.0.0"}, {"device": "not a host"},
                     {"lat": "nan"}, {"lon": "181"}, {"name": " "}, {"repos": "../foo"},
                     {"owner": "../foo"}, {"weekday_coloring": "rainbow"},
-                    {"show_weather_wind": "no"}, {"show_solar_term": 1}):
+                    {"show_weather_wind": "no"}, {"show_weather_air_quality": "no"}, {"show_solar_term": 1}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 save(self.path, self.empty, replace(self.empty, **bad))
             self.assertEqual(self.path.read_bytes(), original)

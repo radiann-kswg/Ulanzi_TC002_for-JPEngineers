@@ -14,7 +14,7 @@ STUDIO_PATHS = CONFIG.parents[1] / "build/studio-paths.json"
 WEEKDAY_COLORINGS = weekday_colors.VALUES
 DEFAULT_WEEKDAY_COLORING = weekday_colors.DEFAULT
 DISPLAY_DEFAULTS = {
-    "weather": {"showLocation": True, "showPressure": True, "showWind": True},
+    "weather": {"showLocation": True, "showPressure": True, "showWind": True, "showAirQuality": True},
     "japaneseClock": {"showSolarClock": False, "showSolarTerm": False},
 }
 

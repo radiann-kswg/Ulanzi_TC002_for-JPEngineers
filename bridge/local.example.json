@@ -3,7 +3,7 @@
   "claudeProjects": false,
   "timezone": "Asia/Tokyo",
   "weekdayColoring": "all_holidays",
-  "weather": {"showLocation": true, "showPressure": true, "showWind": true},
+  "weather": {"showLocation": true, "showPressure": true, "showWind": true, "showAirQuality": true},
   "japaneseClock": {"showSolarClock": false, "showSolarTerm": false},
   "place": {"name":"赤穂市","lat":34.754974,"lon":134.390354}
 }

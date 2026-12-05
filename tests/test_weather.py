@@ -27,3 +27,27 @@ class WeatherTest(unittest.TestCase):
                 self.assertIn("row\t3\t7\t0\tdisplay/1=18\n",wire)
                 self.assertIn("place\t34.754974\t134.390354\t赤穂市\n",wire)
             finally: db.close()
+
+    def test_air_quality_can_be_hidden_without_removing_the_cached_observation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = store.open_db(Path(temp) / "test.db")
+            try:
+                store.save(db, "weather", {"rows": [[3, 3, "晴れ"], [3, 3, "2.1 m/s"]],
+                                           "weatherKinds": ["sun", "wind"]}, 1000, 900)
+                with patch("bridge.weather.request", return_value={"current": {"us_aqi": 54}}):
+                    air = weather.air(weather.AKO)
+                store.save(db, "weather.air", air, 1000, 900)
+
+                for stamp in (1001, 1901):
+                    display = config.display_options({"weather": {"showAirQuality": False}})
+                    hidden = store.snapshot(db, weather.AKO, stamp, display=display).decode()
+                    self.assertNotIn("US AQI", hidden)
+                    self.assertIn("晴れ\tsun\n", hidden)
+                    self.assertIn("2.1 m/s\twind\n", hidden)
+                    self.assertIn("row\t3\t7\t0\tdisplay/1=7\n", hidden)
+                    display = config.display_options({})
+                    visible = store.snapshot(db, weather.AKO, stamp, display=display).decode()
+                    self.assertIn("US AQI 54\tair\n", visible)
+                self.assertEqual(store.previous(db, "weather.air"), air)
+            finally:
+                db.close()

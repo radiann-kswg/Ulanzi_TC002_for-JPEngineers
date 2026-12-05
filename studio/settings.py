@@ -20,6 +20,7 @@ class Fields:
     show_weather_location: bool = True
     show_weather_pressure: bool = True
     show_weather_wind: bool = True
+    show_weather_air_quality: bool = True
     show_solar_clock: bool = False
     show_solar_term: bool = False
 
@@ -50,6 +51,7 @@ class Fields:
                    show_weather_location=weather_display["showLocation"],
                    show_weather_pressure=weather_display["showPressure"],
                    show_weather_wind=weather_display["showWind"],
+                   show_weather_air_quality=weather_display["showAirQuality"],
                    show_solar_clock=japanese_clock["showSolarClock"],
                    show_solar_term=japanese_clock["showSolarTerm"])
 
@@ -95,6 +97,7 @@ class Fields:
             "showLocation": self.show_weather_location,
             "showPressure": self.show_weather_pressure,
             "showWind": self.show_weather_wind,
+            "showAirQuality": self.show_weather_air_quality,
         }
         updated["japaneseClock"] = {
             **document.get("japaneseClock", {}),

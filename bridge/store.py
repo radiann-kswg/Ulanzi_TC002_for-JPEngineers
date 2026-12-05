@@ -91,8 +91,10 @@ def snapshot(db, place, now, weekday_coloring="all_holidays", *, display=None):
     lat, lon, name = position(place)
     lines = ["TC002/1", f"at\t{now}", f"place\t{lat}\t{lon}\t{name}",
              f"weekday\t{clean(weekday_coloring, 32)}"]
+    show_air_quality = True
     if display is not None:
         weather, japanese = display["weather"], display["japaneseClock"]
+        show_air_quality = weather.get("showAirQuality", True)
         options = (weather["showLocation"], weather["showPressure"], weather["showWind"],
                    japanese["showSolarClock"], japanese["showSolarTerm"])
         flags = sum(enabled << bit for bit, enabled in enumerate(options))
@@ -143,10 +145,13 @@ def snapshot(db, place, now, weekday_coloring="all_holidays", *, display=None):
                 if uid not in sessions[c] or rank>sessions[c][uid][0]:
                     sessions[c][uid]=(rank,label,state,stamp,stale or manual)
         for i,(c, p, label) in enumerate(data.get("rows", [])):
-            pages[c,p].append((stamp, stale, label))
             if (c,p)==(3,3):
                 kinds=data.get("weatherKinds",[])
-                weather_kinds.append(kinds[i] if i<len(kinds) else "cloud")
+                kind=kinds[i] if i<len(kinds) else "cloud"
+                if kind=="air" and not show_air_quality:
+                    continue
+                weather_kinds.append(kind)
+            pages[c,p].append((stamp, stale, label))
         if source in ("github.tickets","github.actions"):
             for due,uid,label in data.get("events",[]):
                 if now-60<=due and uid.startswith(("pr-open-","issue-open-","pr-close-","action-fail-")):

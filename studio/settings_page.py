@@ -78,7 +78,8 @@ class SettingsPage(ttk.Frame):
             row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
         self.checkboxes(weather, 6, (("地域名", "show_weather_location"),
                                     ("気圧", "show_weather_pressure"),
-                                    ("風速", "show_weather_wind")))
+                                    ("風速", "show_weather_wind"),
+                                    ("空気質指数", "show_weather_air_quality")))
 
         def fit_cards(event):
             stacked = event.width < 2 * max(clock.winfo_reqwidth(), weather.winfo_reqwidth()) + 12
