@@ -17,6 +17,9 @@ from . import claude_desktop, claude_projects, desktop, github, holiday_calendar
 from .config import CONFIG, adb_command, display_options, settings, update
 from .usage import claude_statusline
 
+PUBLISH_INTERVAL = 15
+PUBLISH_ERRORS = (OSError, RuntimeError, subprocess.SubprocessError)
+
 def change_place(path,args):
     if (args.lat is None)!=(args.lon is None): raise ValueError("supply both --lat and --lon")
     if args.lat is not None:
@@ -47,6 +50,40 @@ def publish(adb,device,wire):
         run("-s",serial,"push",str(path),remote)
         out=run("-s",serial,"shell","mv "+remote+" /tmp/tc002-dev.feed && echo TC002_OK")
         if b"TC002_OK" not in out: raise RuntimeError("device rejected snapshot")
+
+def push_snapshot(db, conf, device, out, now):
+    delivery = store.previous(db,"delivery") if device else {}
+    if delivery.get("device") != device:
+        delivery = {}
+    last = delivery.get("last",0)
+    outages = delivery.get("outages",[])
+    if last and (delivery.get("failed") or now-last>=3*PUBLISH_INTERVAL):
+        outages = [*outages, [last,now]]
+    if outages:
+        # Keep the window until late GitHub scans and their popup window have passed.
+        checkpoint = db.execute("""WITH github AS (
+                SELECT stamp,body FROM sources WHERE name IN ('github.tickets','github.actions'))
+            SELECT MIN(at) FROM (
+                SELECT COALESCE(json_extract(body,'$.through'),stamp) AS at FROM github
+                UNION ALL
+                SELECT COALESCE(json_extract(value,'$[3]'),json_extract(value,'$[0]'))
+                FROM github,json_each(github.body,'$.events') WHERE json_extract(value,'$[0]')>=?
+            )""", (now-60,)).fetchone()[0]
+        cutoff = min(now-60, checkpoint if checkpoint is not None else now)
+        outages = [window for window in outages if window[1]>=cutoff]
+    wire = store.snapshot(db,conf["place"],now,conf["weekdayColoring"],github_outages=outages,
+                          display=display_options(conf))
+    if out:
+        Path(out).write_bytes(wire)
+    if not device:
+        return
+    try:
+        publish(adb_command(conf),device,wire)
+    except PUBLISH_ERRORS:
+        if last and not delivery.get("failed"):
+            store.save(db,"delivery",{**delivery,"failed":True},now,0)
+        raise
+    store.save(db,"delivery",{"device":device,"last":now,"outages":outages},now,0)
 
 def jobs(conf,db):
     repos=conf["repos"]
@@ -108,11 +145,6 @@ def serve(db,conf,device,once,out,reload_config=lambda:False):
     deadlines={name:0 for name in tasks}
     pushed=0
     states={}
-    def push(now):
-        wire=store.snapshot(db,conf["place"],now,conf["weekdayColoring"],
-                            display=display_options(conf))
-        if out: Path(out).write_bytes(wire)
-        if device: publish(adb_command(conf),device,wire)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
         while True:
             now=int(time.time())
@@ -138,11 +170,11 @@ def serve(db,conf,device,once,out,reload_config=lambda:False):
                 del futures[name]
             if once:
                 if not futures and all(deadlines.values()):
-                    push(now)
+                    push_snapshot(db,conf,device,out,now)
                     return
-            elif now-pushed>=15:
-                try: push(now)
-                except (OSError,RuntimeError,subprocess.SubprocessError) as exc:
+            elif now-pushed>=PUBLISH_INTERVAL:
+                try: push_snapshot(db,conf,device,out,now)
+                except PUBLISH_ERRORS as exc:
                     print("TC002 未接続",type(exc).__name__,file=sys.stderr,flush=True)
                 pushed=now
             time.sleep(0.25 if once else 1)
@@ -197,7 +229,7 @@ def main(args=None):
         now=int(time.time())
         if a.cmd=="status":
             for name,stamp,ttl,failed in db.execute("SELECT name,stamp,ttl,failed FROM sources ORDER BY name"):
-                if name!="selectors":
+                if name not in ("selectors","delivery"):
                     label="前回値" if failed or now-stamp>ttl else "取得済"
                     print(name,label,store.when(stamp))
         elif a.cmd=="run":

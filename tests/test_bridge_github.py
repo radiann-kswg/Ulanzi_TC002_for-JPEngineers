@@ -22,8 +22,8 @@ class ActionsTest(unittest.TestCase):
         seed=ticket_events(["a/b"],{},10)
         gh.assert_not_called()
         data=ticket_events(["a/b"],seed,20)
-        self.assertEqual([(uid.rsplit("-",1)[0],label) for _,uid,label in data["events"]],
-                         [("issue-open","b#1 件名"),("pr-open","b#4 件名"),("pr-close","b#4 件名")])
+        self.assertEqual([(uid.rsplit("-",1)[0],label,occurred) for _,uid,label,occurred in data["events"]],
+                         [("issue-open","b#1 件名",12),("pr-open","b#4 件名",14),("pr-close","b#4 件名",15)])
         self.assertEqual(ticket_events(["a/b"],data,25)["events"],data["events"])
     def test_workflow_branch_and_retry(self):
         def run(i,branch,result,attempt=1):

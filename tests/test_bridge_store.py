@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from bridge import manual, store, weather
+from bridge.__main__ import push_snapshot
 
 class StoreTest(unittest.TestCase):
     def setUp(self):
@@ -93,6 +95,56 @@ class StoreTest(unittest.TestCase):
         self.assertIn(b"event\t1100\tpr-open-1",store.snapshot(self.db,weather.AKO,1105))
         store.save(self.db,"github.tickets",observed,1150,180)
         self.assertNotIn(b"pr-open-1",store.snapshot(self.db,weather.AKO,1161))
+
+    @patch("bridge.__main__.publish")
+    def test_reconnect_groups_late_github_results_and_keeps_live_notices(self,publish):
+        conf={"place":weather.AKO,"weekdayColoring":"all_holidays","adb":"adb"}
+        def push(at):
+            push_snapshot(self.db,conf,"192.0.2.1",None,at)
+            return [line for line in publish.call_args.args[-1].decode().splitlines()
+                    if line.startswith("event\t")]
+
+        def save(events,ready,through):
+            store.save(self.db,"github.tickets",{"through":through,"events":events},ready,360)
+
+        save([],1000,999)
+        self.assertEqual(push(1000),[])
+        self.assertEqual(push(1100),[])  # First feed after a bridge restart.
+        for at in (1115,1130,1145,1160):
+            self.assertEqual(push(at),[])
+        save([[1170,"issue-open-old","old Issue",1060],[1170,"pr-open-old","old PR",1090],
+              [1170,"pr-open-new","new PR",1110],[1170,"issue-open-new","new Issue",1120]],1170,1169)
+        events=push(1175)
+        self.assertEqual(len(events),3)
+        self.assertIn("event\t1170\tpr-open-new\tnew PR",events)
+        self.assertIn("event\t1170\tissue-open-new\tnew Issue",events)
+        summary=next(line for line in events if line.endswith("\t1件 / PR作成 1件"))
+        self.assertTrue(summary.startswith("event\t1170\tissue-open-"))
+        self.assertCountEqual(push(1190),events)
+
+    @patch("bridge.__main__.publish")
+    def test_failed_delivery_is_retried_as_one_notice_without_counting_a_sent_notice(self,publish):
+        conf={"place":weather.AKO,"weekdayColoring":"all_holidays","adb":"adb"}
+        def push(at):
+            push_snapshot(self.db,conf,"192.0.2.1",None,at)
+            return publish.call_args.args[-1].decode()
+
+        sent=[1000,"action-fail-sent","already delivered"]  # An old cache entry has no occurrence time.
+        store.save(self.db,"github.actions",{"events":[sent]},1000,90)
+        self.assertIn("action-fail-sent",push(1000))
+        store.save(self.db,"github.actions",{"events":[sent,[1010,"action-fail-a","A",1005],
+                   [1010,"action-fail-b","B",1006]]},1010,90)
+        publish.side_effect=OSError("disconnected")
+        with self.assertRaises(OSError):
+            push(1015)
+        publish.side_effect=None
+        wire=push(1030)
+        self.assertEqual(wire.count("event\t"),2)
+        self.assertIn("action-fail-sent\talready delivered",wire)
+        self.assertRegex(wire,r"event\t1010\taction-fail-[a-f0-9]{24}\t2件\n")
+        self.assertNotIn("action-fail-a\t",wire)
+        self.assertNotIn("action-fail-b\t",wire)
+        self.assertEqual(push(1045).splitlines()[4:],wire.splitlines()[4:])
 
     def test_date_and_amount_separate(self):
         store.save(self.db,"manual.cost",{"fields":{"1.extra":"2 USD"}},1000,30)

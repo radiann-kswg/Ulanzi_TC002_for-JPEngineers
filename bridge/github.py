@@ -143,7 +143,7 @@ def ticket_events(repos,old,now):
         return found
     with ThreadPoolExecutor(max_workers=4) as pool:
         found=sorted(item for batch in pool.map(fetch,repos) for item in batch)
-    events.extend([now,uid,label] for _,_,uid,label in found)
+    events.extend([now,uid,label,stamp] for stamp,_,uid,label in found)
     return {"through":through,"events":events[-128:]}
 
 def actions_result(runs,old,now):
@@ -173,10 +173,12 @@ def actions_result(runs,old,now):
             states[group]={"point":point,"failed":is_failure}
         if old and (is_failure or recovered):
             text=("失敗 " if is_failure else "復旧 ")+label
-            if is_failure: events.append([now,"action-fail-"+uid,label])
+            if is_failure:
+                occurred=int(datetime.fromisoformat(run["updated_at"]).timestamp())
+                events.append([now,"action-fail-"+uid,label,occurred])
             history.insert(0,text)
     return {"rows":[[0,2,item] for item in history[:20]]+(rows or [[0,2,"実行なし"]]),
-            "events":events,"history":history[:20],"seen":sorted(current),"branches":states}
+            "events":events,"history":history[:20],"seen":sorted(current),"branches":states,"through":now}
 
 def actions(repos,old,now):
     def fetch(repo):

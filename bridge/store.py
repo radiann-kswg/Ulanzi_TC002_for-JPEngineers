@@ -4,7 +4,7 @@ import json
 import sqlite3
 import unicodedata
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from .usage import quota_windows, reset_epoch
@@ -13,6 +13,9 @@ from .weekday_colors import validate as validate_weekday_coloring
 JST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "build/bridge/state.db"
+GITHUB_NOTICE_TITLES = {
+    "issue-open": "Issue起票", "pr-open": "PR作成", "pr-close": "PR終了", "action-fail": "GitHub Action失敗",
+}
 
 def clean(value, limit=96):
     text = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in str(value))
@@ -64,8 +67,8 @@ def save(db, name, body, stamp, ttl):
         if name in ("github.tickets","github.actions") and body.get("events"):
             # Scanning many repositories can outlast the clock's 60-second delivery window.
             prior={event[1] for event in previous(db,name).get("events",[])}
-            body={**body,"events":[[due if uid in prior else stamp,uid,label]
-                                  for due,uid,label in body["events"]]}
+            body={**body,"events":[[due if uid in prior else stamp,uid,label,*occurrence]
+                                  for due,uid,label,*occurrence in body["events"]]}
         if "sessionScope" in body and (name.startswith("hook.") or name in ("claude.agents","codex.sessions")):
             if not db.in_transaction: db.execute("BEGIN IMMEDIATE")
             input_changes(db,name,body,stamp)
@@ -86,7 +89,7 @@ def position(place):
         raise ValueError("invalid location")
     return lat, lon, clean(place["name"], 40)
 
-def snapshot(db, place, now, weekday_coloring="all_holidays", *, display=None):
+def snapshot(db, place, now, weekday_coloring="all_holidays", *, github_outages=(), display=None):
     validate_weekday_coloring(weekday_coloring)
     lat, lon, name = position(place)
     lines = ["TC002/1", f"at\t{now}", f"place\t{lat}\t{lon}\t{name}",
@@ -104,6 +107,7 @@ def snapshot(db, place, now, weekday_coloring="all_holidays", *, display=None):
     weather_kinds=[]
     notices = {uid:(stamp,uid,detail) for uid,stamp,detail in db.execute(
         "SELECT id,stamp,detail FROM popup_events WHERE stamp BETWEEN ? AND ? ORDER BY stamp,rowid",(now-60,now))}
+    catch_up = defaultdict(list)
     schedules = defaultdict(dict)
     groups = {}
     sessions = defaultdict(dict)
@@ -153,8 +157,12 @@ def snapshot(db, place, now, weekday_coloring="all_holidays", *, display=None):
                 weather_kinds.append(kind)
             pages[c,p].append((stamp, stale, label))
         if source in ("github.tickets","github.actions"):
-            for due,uid,label in data.get("events",[]):
-                if now-60<=due and uid.startswith(("pr-open-","issue-open-","pr-close-","action-fail-")):
+            for due,uid,label,*occurrence in data.get("events",[]):
+                if not now-60<=due or uid.rsplit("-",1)[0] not in GITHUB_NOTICE_TITLES: continue
+                occurred=occurrence[0] if occurrence else due
+                if any(last<due and occurred<=reconnected for last,reconnected in github_outages):
+                    catch_up[source,due].append((uid,label))
+                else:
                     notices[uid]=(due,uid,label)
         for c, uid, due, label in data.get("schedules", []):
             observed=schedules[c].get((uid,due))
@@ -236,6 +244,17 @@ def snapshot(db, place, now, weekday_coloring="all_holidays", *, display=None):
             if len(title)>256: title=title[:255]+"…"
             labels.append((f"{'old' if old else 'row'}\t{c}\t{p}\t{stamp}\t".encode(),
                            title.encode(),suffix))
+    for (_,due), batch in catch_up.items():
+        if len(batch)==1:
+            uid,label=batch[0]
+        else:
+            counts=Counter(uid.rsplit("-",1)[0] for uid,_ in batch)
+            kinds=[kind for kind in GITHUB_NOTICE_TITLES if kind in counts]
+            # The first kind supplies the title on existing clocks, and the detail supplies its count.
+            uid=kinds[0]+"-"+key(sorted(uid for uid,_ in batch))
+            label=" / ".join([f"{counts[kinds[0]]}件"]+
+                             [f"{GITHUB_NOTICE_TITLES[kind]} {counts[kind]}件" for kind in kinds[1:]])
+        notices[uid]=(due,uid,label)
     for due, uid, label in sorted(notices.values(),key=lambda event:event[0])[:128]:
         lines.append(f"event\t{due}\t{clean(uid,72)}\t{clean(label,256)}")
     for day, offset, region, label in sorted(holiday_rows)[:2048]:
