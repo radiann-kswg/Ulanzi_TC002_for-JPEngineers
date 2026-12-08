@@ -4,12 +4,17 @@ $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $state = Join-Path $project 'build/bridge'
 $pidFile = Join-Path $state 'runner.pid'
-# A per-checkout marker also guards against Windows reusing a stale process ID.
+# Check the command line because a stale PID can be reused by another process.
 $config = Join-Path $project 'bridge/local.json'
 if (Test-Path -LiteralPath $pidFile) {
     $savedPid = [int](Get-Content -LiteralPath $pidFile -Raw)
     $worker = Get-CimInstance Win32_Process -Filter "ProcessId = $savedPid"
-    if ($worker -and $worker.CommandLine -like '*-m bridge --config*' -and $worker.CommandLine.Contains($config)) {
+    if ($worker -and $worker.CommandLine -match '\s-m bridge --config "(?<config>[^"]+)" run\s*$') {
+        if ($Matches.config -ne $config) {
+            # A junction can make both checkouts use this PID file and database lock.
+            Write-Output 'PC bridge is running from another checkout.'
+            return
+        }
         if ($Stop) {
             Set-Content -LiteralPath (Join-Path $state "stop-$savedPid") -Value 'stop'
             Wait-Process -Id $savedPid -Timeout 45 -ErrorAction SilentlyContinue

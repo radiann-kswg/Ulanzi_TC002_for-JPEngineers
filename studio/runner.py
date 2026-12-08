@@ -36,6 +36,8 @@ def bridge_action(action):
     if result.returncode:
         detail = output.strip()
         raise RuntimeError("ブリッジの操作に失敗しました。\n" + (detail[:500] or "build/bridge/runner.err を確認してください。"))
+    if "PC bridge is running from another checkout." in output:
+        return "別のフォルダーから起動した PC ブリッジが稼働中です。切り替えるには起動元の設定アプリで停止してください。"
     if "Finishing current requests" in output:
         return "停止処理中です。しばらくしてから状態を確認してください。"
     if "stopped" in output:

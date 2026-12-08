@@ -153,6 +153,43 @@ class RunnerTests(unittest.TestCase):
             runner.bridge_action("status")
         self.assertEqual(run.call_args.args[0][-1], "-Status")
 
+    @patch.object(runner.subprocess, "run")
+    def test_other_checkout_is_reported_without_claiming_local_bridge_is_running(self, run):
+        run.side_effect = self.command_result(b"PC bridge is running from another checkout.")
+        for action in ("start", "stop", "status"):
+            with self.subTest(action=action):
+                self.assertIn("起動元の設定アプリで停止", runner.bridge_action(action))
+
+    @unittest.skipUnless(os.name == "nt", "exercises the Windows PowerShell bridge launcher")
+    def test_shared_state_owned_by_other_checkout_does_not_start_or_stop_worker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp) / "selected checkout"
+            scripts = project / "scripts"
+            scripts.mkdir(parents=True)
+            launcher = scripts / "start-bridge.ps1"
+            shutil.copyfile(runner.ROOT / "scripts/start-bridge.ps1", launcher)
+            state = project / "build/bridge"
+            state.mkdir(parents=True)
+            (state / "runner.pid").write_text("12345", encoding="ascii")
+            (state / "runner.err").write_text("active worker log", encoding="ascii")
+            command = r'''
+function Get-CimInstance {
+    [pscustomobject]@{CommandLine = 'python.exe -u -m bridge --config "C:\other checkout\bridge\local.json" run'}
+}
+function Start-Process { throw 'Attempted to start a second bridge.' }
+& .\scripts\start-bridge.ps1 -Status
+& .\scripts\start-bridge.ps1 -Stop
+& .\scripts\start-bridge.ps1 -Python python.exe
+'''
+            result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive",
+                                     "-ExecutionPolicy", "Bypass", "-Command", command],
+                                    cwd=project, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.splitlines(),
+                             ["PC bridge is running from another checkout."] * 3)
+            self.assertFalse((state / "stop-12345").exists())
+            self.assertEqual((state / "runner.err").read_text(encoding="ascii"), "active worker log")
+
     @unittest.skipUnless(os.name == "nt", "exercises the Windows PowerShell bridge launcher")
     def test_start_returns_while_detached_worker_is_running(self):
         with tempfile.TemporaryDirectory() as temp:
