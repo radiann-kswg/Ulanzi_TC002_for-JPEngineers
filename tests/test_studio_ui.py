@@ -83,7 +83,7 @@ class StudioWindowTests(unittest.TestCase):
 
     def test_edit_survives_page_shortcuts_and_only_settings_shortcut_saves(self):
         settings = self.app.settings
-        self.assertEqual(self.root.title(), "Ulanzi TC002 JPエンジニア向けOS設定")
+        self.assertEqual(self.root.title(), "Ulanzi TC002 JPエンジニア向けOS設定 (for-JPEngineers)")
         self.assertEqual(self.app.current, "settings")
         settings.device.insert(0, "192.0.2.20")
         self.key(settings.device, "<Control-Tab>")

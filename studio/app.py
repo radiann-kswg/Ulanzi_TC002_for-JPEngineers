@@ -22,7 +22,7 @@ class StudioWindow:
         self.current = None
         self.setup = None
         theme.apply(root)
-        root.title(APP_NAME)
+        root.title(f"{APP_NAME} (for-JPEngineers)")
         density = root.winfo_fpixels("1i") / 96
         available = root.winfo_screenwidth() - 16, root.winfo_screenheight() - 85
         dimensions = tuple(min(round(n * density), limit) for n, limit in zip((1100, 760), available))
