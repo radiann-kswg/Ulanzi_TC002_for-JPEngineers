@@ -355,7 +355,7 @@ struct Clock {
                 const int64_t boundary=int64_t(utc)-t.tm_sec;
                 if (boundary!=lastHourBoundary) {
                     lastHourBoundary=boundary;
-                    if (volume || t.tm_hour%12==0) cue=hourSound(t.tm_hour);
+                    if (volume || t.tm_hour%12==0) cue=hourSound(t);
                 }
             } else if (onDial && wasOnDial && delta==1) cue=t.tm_sec ? Sound::Tick : Sound::Minute;
         }

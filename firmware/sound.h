@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <ctime>
 #include <string>
 
 namespace tc {
@@ -16,6 +17,14 @@ inline Sound hourSound(int hour) {
     if (hour==12) return Sound::Noon;
     if (hour>=18) return Sound(int(Sound::Hour18)+hour-18);
     return Sound(int(Sound::Hour1)+hour%12-1);
+}
+
+inline Sound hourSound(const std::tm& local) {
+    if (local.tm_mon==11 && local.tm_mday==31 && local.tm_hour>=18)
+        return hourSound(local.tm_hour-12);
+    if (local.tm_mon==0 && local.tm_mday==1 && local.tm_hour==0)
+        return Sound::Noon;
+    return hourSound(local.tm_hour);
 }
 
 enum class SoundPriority { Quiet, Beat, Chime, Control, Notice, Hourly, Phase, Alert, Stop };

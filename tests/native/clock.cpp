@@ -71,7 +71,8 @@ int main() {
     counterTicks(6,false);
     counterTicks(1,true);
 
-    const time_t midnight=1704034800;
+    const time_t midnight=1704034800+86400; // Ordinary midnight, January 2 JST.
+    clockRotationChimes(1704034800,Sound::Noon); // New Year in Japan.
     clockRotationChimes(midnight+60,Sound::Minute);
     clockRotationChimes(midnight+3600,Sound::Hour1);
     japaneseClockRotation();
@@ -134,7 +135,7 @@ int main() {
     assert(boundary.advance(16000,midnight+1)==Sound::Tick);
 
     Clock app;
-    auto t=1704034800;
+    auto t=midnight;
     app.advance(0,t-1);
     assert(app.advance(1000,t)==Sound::Midnight);
     assert(app.advance(1050,t)==Sound::None);

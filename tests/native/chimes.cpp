@@ -6,14 +6,16 @@ using namespace tc;
 // 2024-01-01 00:00:00 UTC. Convert the displayed boundary back to UTC for each dial.
 constexpr time_t midnightUTC=1704067200;
 
-void day(int page,int offset,bool summer) {
+void day(int page,int offset,bool summer,time_t date) {
     Clock clock;
     clock.nav.page[3]=page;
     clock.world.base=offset;
     clock.world.summer=summer;
     const int displayedOffset=page==0 ? clock.world.offset() : 540;
     for (int h=0;h<24;++h) {
-        time_t top=midnightUTC+h*3600-displayedOffset*60;
+        time_t top=date+h*3600-displayedOffset*60;
+        const bool newYear=date==midnightUTC && h==0;
+        const bool eve=date==midnightUTC-86400;
         Millis start=h*3600000LL;
         clock.advance(start,top-1);
         int melodies=0,noons=0,midnights=0;
@@ -22,14 +24,14 @@ void day(int page,int offset,bool summer) {
             // The displayed hour's own melody plays once, at the boundary.
             if (cue>=Sound::Hour1 && cue<=Sound::Hour23) {
                 char expected[8];
-                std::snprintf(expected,sizeof expected,"hour%02d",h>=13 && h<=17 ? h-12 : h);
+                std::snprintf(expected,sizeof expected,"hour%02d",h>=13 && (h<=17 || eve) ? h-12 : h);
                 assert(ms==0 && h%12 && std::string(soundAsset(cue).fallback)==expected);
                 ++melodies;
             }
             noons+=cue==Sound::Noon;
             midnights+=cue==Sound::Midnight;
         }
-        assert(melodies==(h%12!=0) && noons==(h==12) && midnights==(h==0));
+        assert(melodies==(h%12!=0) && noons==(h==12 || newYear) && midnights==(h==0 && !newYear));
     }
 }
 
@@ -95,10 +97,13 @@ void busyChimes() {
     assert(alarm.advance(61000,top+1)==Sound::None);
 }
 int main() {
-    day(1,0,false);
-    day(0,345,false);
-    day(0,-210,true);
-    day(0,840,false);
+    for (int d=-2;d<=1;++d) {
+        const time_t date=midnightUTC+d*86400;
+        day(1,0,false,date);
+        day(0,345,false,date);
+        day(0,-210,true,date);
+        day(0,840,false,date);
+    }
     developerChimes();
     busyChimes();
     Clock clock;
